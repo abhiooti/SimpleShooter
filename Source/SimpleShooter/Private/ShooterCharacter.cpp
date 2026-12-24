@@ -1,0 +1,238 @@
+#include "ShooterCharacter.h"
+#include "HealthComponent.h"
+#include "ShooterGameMode.h"
+#include "WeaponComponent.h"
+#include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "InputAction.h"
+#include "InputActionValue.h"
+#include "InputMappingContext.h"
+#include "InputModifiers.h"
+#include "UObject/ConstructorHelpers.h"
+
+AShooterCharacter::AShooterCharacter()
+{
+	PrimaryActorTick.bCanEverTick = true; // only for the aim zoom
+
+	GetCapsuleComponent()->InitCapsuleSize(42.0f, 96.0f);
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block); // so bullets can hit it
+
+	// Face where the camera looks, so the gun and the crosshair always agree.
+	bUseControllerRotationYaw = true;
+	GetCharacterMovement()->bOrientRotationToMovement = false;
+	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
+	GetCharacterMovement()->AirControl = 0.35f;
+
+	CameraArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraArm"));
+	CameraArm->SetupAttachment(RootComponent);
+	CameraArm->TargetArmLength = HipArmLength;
+	CameraArm->SocketOffset = FVector(0.0, 60.0, 70.0); // over the right shoulder
+	CameraArm->bUsePawnControlRotation = true;
+
+	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
+	Camera->SetupAttachment(CameraArm, USpringArmComponent::SocketName);
+
+	PlaceholderBody = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlaceholderBody"));
+	PlaceholderBody->SetupAttachment(RootComponent);
+	PlaceholderBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PlaceholderBody->SetRelativeScale3D(FVector(0.7, 0.7, 1.85));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> BodyMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (BodyMesh.Succeeded())
+	{
+		PlaceholderBody->SetStaticMesh(BodyMesh.Object);
+	}
+
+	Health = CreateDefaultSubobject<UHealthComponent>(TEXT("Health"));
+
+	Weapon = CreateDefaultSubobject<UWeaponComponent>(TEXT("Weapon"));
+	Weapon->SetupAttachment(RootComponent);
+	Weapon->SetRelativeLocation(FVector(50.0, 25.0, 45.0));
+}
+
+void AShooterCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+	Health->OnDied.AddDynamic(this, &AShooterCharacter::HandleDeath);
+	UpdateMoveSpeed();
+}
+
+void AShooterCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	const float TargetLength = bAiming ? AimArmLength : HipArmLength;
+	CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, TargetLength, DeltaSeconds, AimZoomSpeed);
+}
+
+void AShooterCharacter::CreateInputActions()
+{
+	// Built in code instead of as assets, so the whole project can be read as text.
+	const auto MakeAction = [this](EInputActionValueType ValueType)
+	{
+		UInputAction* Action = NewObject<UInputAction>(this);
+		Action->ValueType = ValueType;
+		return Action;
+	};
+	MoveAction = MakeAction(EInputActionValueType::Axis2D);
+	LookAction = MakeAction(EInputActionValueType::Axis2D);
+	JumpAction = MakeAction(EInputActionValueType::Boolean);
+	SprintAction = MakeAction(EInputActionValueType::Boolean);
+	AimAction = MakeAction(EInputActionValueType::Boolean);
+	FireAction = MakeAction(EInputActionValueType::Boolean);
+	ReloadAction = MakeAction(EInputActionValueType::Boolean);
+	RestartAction = MakeAction(EInputActionValueType::Boolean);
+
+	InputMapping = NewObject<UInputMappingContext>(this);
+
+	// A key gives X = 1. Swizzle moves that to Y (forward), and Negate flips the direction.
+	const auto MapMoveKey = [this](const FKey& Key, bool bForwardAxis, bool bNegative)
+	{
+		FEnhancedActionKeyMapping& Mapping = InputMapping->MapKey(MoveAction, Key);
+		if (bForwardAxis)
+		{
+			Mapping.Modifiers.Add(NewObject<UInputModifierSwizzleAxis>(InputMapping));
+		}
+		if (bNegative)
+		{
+			Mapping.Modifiers.Add(NewObject<UInputModifierNegate>(InputMapping));
+		}
+	};
+	MapMoveKey(EKeys::W, true, false);
+	MapMoveKey(EKeys::S, true, true);
+	MapMoveKey(EKeys::D, false, false);
+	MapMoveKey(EKeys::A, false, true);
+
+	InputMapping->MapKey(LookAction, EKeys::Mouse2D);
+	InputMapping->MapKey(JumpAction, EKeys::SpaceBar);
+	InputMapping->MapKey(SprintAction, EKeys::LeftShift);
+	InputMapping->MapKey(AimAction, EKeys::RightMouseButton);
+	InputMapping->MapKey(FireAction, EKeys::LeftMouseButton);
+	InputMapping->MapKey(ReloadAction, EKeys::R);
+	InputMapping->MapKey(RestartAction, EKeys::Enter);
+}
+
+void AShooterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
+{
+	Super::SetupPlayerInputComponent(PlayerInputComponent);
+
+	CreateInputActions();
+
+	const APlayerController* PlayerController = Cast<APlayerController>(GetController());
+	const ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr;
+	if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
+	{
+		InputSubsystem->AddMappingContext(InputMapping, 0);
+	}
+
+	UEnhancedInputComponent* Input = CastChecked<UEnhancedInputComponent>(PlayerInputComponent);
+	Input->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AShooterCharacter::Move);
+	Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &AShooterCharacter::Look);
+	Input->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
+	Input->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
+	Input->BindAction(SprintAction, ETriggerEvent::Started, this, &AShooterCharacter::StartSprint);
+	Input->BindAction(SprintAction, ETriggerEvent::Completed, this, &AShooterCharacter::StopSprint);
+	Input->BindAction(AimAction, ETriggerEvent::Started, this, &AShooterCharacter::StartAim);
+	Input->BindAction(AimAction, ETriggerEvent::Completed, this, &AShooterCharacter::StopAim);
+	Input->BindAction(FireAction, ETriggerEvent::Started, this, &AShooterCharacter::StartFire);
+	Input->BindAction(FireAction, ETriggerEvent::Completed, this, &AShooterCharacter::StopFire);
+	Input->BindAction(ReloadAction, ETriggerEvent::Started, this, &AShooterCharacter::ReloadWeapon);
+	Input->BindAction(RestartAction, ETriggerEvent::Started, this, &AShooterCharacter::RestartMatch);
+}
+
+void AShooterCharacter::Move(const FInputActionValue& Value)
+{
+	if (!Health->IsAlive())
+	{
+		return;
+	}
+	// Only the yaw matters: looking down must not push the character into the floor.
+	const FVector2D Axis = Value.Get<FVector2D>();
+	const FRotationMatrix YawMatrix(FRotator(0.0, GetControlRotation().Yaw, 0.0));
+	AddMovementInput(YawMatrix.GetUnitAxis(EAxis::X), Axis.Y);
+	AddMovementInput(YawMatrix.GetUnitAxis(EAxis::Y), Axis.X);
+}
+
+void AShooterCharacter::Look(const FInputActionValue& Value)
+{
+	const FVector2D Axis = Value.Get<FVector2D>() * LookSensitivity;
+	AddControllerYawInput(Axis.X);
+	AddControllerPitchInput(-Axis.Y);
+}
+
+void AShooterCharacter::StartAim()
+{
+	bAiming = true;
+	Weapon->SetAiming(true);
+	UpdateMoveSpeed();
+}
+
+void AShooterCharacter::StopAim()
+{
+	bAiming = false;
+	Weapon->SetAiming(false);
+	UpdateMoveSpeed();
+}
+
+void AShooterCharacter::StartSprint()
+{
+	bSprinting = true;
+	UpdateMoveSpeed();
+}
+
+void AShooterCharacter::StopSprint()
+{
+	bSprinting = false;
+	UpdateMoveSpeed();
+}
+
+void AShooterCharacter::UpdateMoveSpeed()
+{
+	// Aiming wins over sprinting.
+	GetCharacterMovement()->MaxWalkSpeed = bAiming ? AimWalkSpeed : (bSprinting ? SprintSpeed : WalkSpeed);
+}
+
+void AShooterCharacter::StartFire()
+{
+	if (Health->IsAlive())
+	{
+		Weapon->StartFire();
+	}
+}
+
+void AShooterCharacter::StopFire()
+{
+	Weapon->StopFire();
+}
+
+void AShooterCharacter::ReloadWeapon()
+{
+	if (Health->IsAlive())
+	{
+		Weapon->Reload();
+	}
+}
+
+void AShooterCharacter::RestartMatch()
+{
+	if (AShooterGameMode* GameMode = GetWorld()->GetAuthGameMode<AShooterGameMode>())
+	{
+		GameMode->RestartIfMatchOver();
+	}
+}
+
+void AShooterCharacter::HandleDeath(AActor* Victim, AController* Killer)
+{
+	Weapon->StopFire();
+	StopAim();
+	StopJumping();
+	GetCharacterMovement()->DisableMovement();
+}

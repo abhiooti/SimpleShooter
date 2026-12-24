@@ -1,0 +1,46 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "ShooterEnemy.generated.h"
+
+class UHealthComponent;
+class UStaticMeshComponent;
+class UWeaponComponent;
+
+/** The enemy's body. The thinking is in AShooterEnemyController. */
+UCLASS()
+class SIMPLESHOOTER_API AShooterEnemy : public ACharacter
+{
+	GENERATED_BODY()
+
+public:
+	AShooterEnemy();
+
+	UHealthComponent* GetHealth() const { return Health; }
+	UWeaponComponent* GetWeapon() const { return Weapon; }
+
+	void SetRunning(bool bRunning);
+
+protected:
+	virtual void BeginPlay() override;
+
+	UPROPERTY(VisibleAnywhere, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> PlaceholderBody;
+
+	UPROPERTY(VisibleAnywhere, Category = "Components")
+	TObjectPtr<UHealthComponent> Health;
+
+	UPROPERTY(VisibleAnywhere, Category = "Components")
+	TObjectPtr<UWeaponComponent> Weapon;
+
+	UPROPERTY(EditAnywhere, Category = "Movement")
+	float PatrolSpeed = 200.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Movement")
+	float RunSpeed = 450.0f;
+
+private:
+	UFUNCTION()
+	void HandleDeath(AActor* Victim, AController* Killer);
+};
