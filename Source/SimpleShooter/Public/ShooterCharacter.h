@@ -37,7 +37,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	TObjectPtr<UCameraComponent> Camera;
 
-	/** Simple shape so the project runs without art. Hide it and set the skeletal mesh in a Blueprint child. */
+	/** Shown only until the art has been imported. */
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> PlaceholderBody;
 

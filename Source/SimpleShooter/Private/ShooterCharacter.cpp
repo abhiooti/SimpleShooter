@@ -1,5 +1,7 @@
 #include "ShooterCharacter.h"
+#include "CharacterArt.h"
 #include "HealthComponent.h"
+#include "ShooterAnimInstance.h"
 #include "ShooterGameMode.h"
 #include "WeaponComponent.h"
 #include "Camera/CameraComponent.h"
@@ -51,11 +53,13 @@ AShooterCharacter::AShooterCharacter()
 		PlaceholderBody->SetStaticMesh(BodyMesh.Object);
 	}
 
+	CharacterArt::SetUp(*this, TEXT("SK_Soldier"), UShooterAnimInstance::StaticClass(), { PlaceholderBody.Get() });
+
 	Health = CreateDefaultSubobject<UHealthComponent>(TEXT("Health"));
 
 	Weapon = CreateDefaultSubobject<UWeaponComponent>(TEXT("Weapon"));
 	Weapon->SetupAttachment(RootComponent);
-	Weapon->SetRelativeLocation(FVector(50.0, 25.0, 45.0));
+	Weapon->SetRelativeLocation(FVector(50.0, 9.5, 45.0));
 }
 
 void AShooterCharacter::BeginPlay()

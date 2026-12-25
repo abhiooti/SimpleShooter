@@ -1,7 +1,7 @@
 #include "WeaponComponent.h"
 #include "HealthComponent.h"
+#include "ShotEffect.h"
 #include "CollisionQueryParams.h"
-#include "DrawDebugHelpers.h"
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
@@ -94,11 +94,10 @@ void UWeaponComponent::FireShot()
 
 	Spread.AddShot(SecondsSinceLastShot());
 	LastShotTime = GetWorld()->GetTimeSeconds();
-
-#if ENABLE_DRAW_DEBUG
-	// Stand-in for a tracer effect. Debug lines are not drawn in shipping builds.
-	DrawDebugLine(GetWorld(), Muzzle, bHit ? Hit.ImpactPoint : TraceEnd, FColor::Orange, false, 0.05f, 0, 1.0f);
-#endif
+	++ShotsFired;
+	const double ShotLength = bHit ? Hit.Distance : Range;
+	const FVector BarrelTip = Muzzle + ShotDirection * FMath::Min<double>(BarrelLength, ShotLength);
+	AShotEffect::Spawn(*GetWorld(), BarrelTip, Muzzle + ShotDirection * ShotLength, bHit);
 
 	if (bHit)
 	{

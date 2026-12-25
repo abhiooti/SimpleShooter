@@ -29,7 +29,10 @@ public:
 
 	bool IsReloading() const;
 	int32 GetLoadedAmmo() const { return Magazine.Loaded; }
+	int32 GetShotsFired() const { return ShotsFired; }
 	int32 GetReserveAmmo() const { return Magazine.Reserve; }
+
+	float SecondsSinceLastShot() const;
 
 	/** Half angle of the bullet cone in degrees. The crosshair is drawn from the same number. */
 	float GetSpreadDegrees() const;
@@ -61,6 +64,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Weapon")
 	float AimSpreadMultiplier = 0.4f;
 
+	/** The rifle's muzzle is this far in front of where the bullet trace starts, so a gun pushed into a wall still hits the wall. */
+	UPROPERTY(EditAnywhere, Category = "Weapon")
+	float BarrelLength = 55.0f;
+
 	ShooterRules::Magazine Magazine;
 	ShooterRules::Spread Spread;
 
@@ -75,10 +82,9 @@ private:
 	FVector FindAimPoint(const APawn& Shooter) const;
 	void DamageTarget(const FHitResult& Hit, const FVector& ShotDirection, APawn& Shooter);
 
-	float SecondsSinceLastShot() const;
-
 	FTimerHandle FireTimer;
 	FTimerHandle ReloadTimer;
 	double LastShotTime = -1000.0;
+	int32 ShotsFired = 0;
 	bool bAiming = false;
 };

@@ -25,6 +25,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
+	/** Shown only until the art has been imported. */
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> PlaceholderBody;
 

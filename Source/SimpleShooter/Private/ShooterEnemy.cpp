@@ -1,5 +1,7 @@
 #include "ShooterEnemy.h"
+#include "CharacterArt.h"
 #include "HealthComponent.h"
+#include "ShooterAnimInstance.h"
 #include "ShooterEnemyController.h"
 #include "WeaponComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -35,12 +37,14 @@ AShooterEnemy::AShooterEnemy()
 		PlaceholderBody->SetStaticMesh(BodyMesh.Object);
 	}
 
+	CharacterArt::SetUp(*this, TEXT("SK_Robot"), UShooterAnimInstance::StaticClass(), { PlaceholderBody.Get() });
+
 	Health = CreateDefaultSubobject<UHealthComponent>(TEXT("Health"));
 
 	// Same gun as the player, tuned to be beatable: weaker, slower and less accurate.
 	Weapon = CreateDefaultSubobject<UWeaponComponent>(TEXT("Weapon"));
 	Weapon->SetupAttachment(RootComponent);
-	Weapon->SetRelativeLocation(FVector(55.0, 0.0, 45.0));
+	Weapon->SetRelativeLocation(FVector(50.0, 9.5, 45.0));
 	Weapon->BaseDamage = 8.0f;
 	Weapon->MinDamage = 4.0f;
 	Weapon->SecondsBetweenShots = 0.2f;
@@ -67,5 +71,5 @@ void AShooterEnemy::HandleDeath(AActor* Victim, AController* Killer)
 	GetCharacterMovement()->DisableMovement();
 	SetActorEnableCollision(false);
 	PlaceholderBody->SetRelativeRotation(FRotator(90.0, 0.0, 0.0)); // fall over
-	SetLifeSpan(2.0f);
+	SetLifeSpan(4.0f);
 }
