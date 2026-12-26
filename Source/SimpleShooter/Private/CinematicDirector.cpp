@@ -123,6 +123,13 @@ void ACinematicDirector::StartShot(int32 Index)
 			ShotFrame = Mirrored;
 		}
 	}
+	if (Around && Shot.bStay)
+	{
+		const FVector Place = Around->GetActorLocation();
+		FHitResult Ground;
+		GetWorld()->LineTraceSingleByObjectType(Ground, Place, Place - FVector(0.0, 0.0, 5000.0), FCollisionObjectQueryParams(ECC_WorldStatic));
+		ShotFrame.SetLocation(Ground.bBlockingHit ? Ground.ImpactPoint : Place - FVector(0.0, 0.0, Around->GetDefaultHalfHeight()));
+	}
 	SetGameSpeed(Shot.Speed);
 	RunCues();
 	PlaceCamera();
@@ -220,7 +227,7 @@ void ACinematicDirector::PlaceCamera()
 {
 	const FCameraShot& Shot = Shots[Current];
 	const ACharacter* Around = Shot.Around.Get();
-	if (Around)
+	if (Around && !Shot.bStay)
 	{
 		ShotFrame.SetLocation(Around->GetActorLocation() - FVector(0.0, 0.0, Around->GetDefaultHalfHeight()));
 	}

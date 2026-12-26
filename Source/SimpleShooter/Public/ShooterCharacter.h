@@ -31,8 +31,15 @@ public:
 	/** Lets go of the trigger and the sights when a film starts. */
 	void DropControls();
 
+	/** For a film: walks calmly straight ahead. */
+	void Stroll(bool bOn) { bStrolling = bOn; UpdateMoveSpeed(); }
+
+	/** Faces this way at once, together with the player's view. */
+	void Face(double Yaw);
+
 protected:
 	virtual void BeginPlay() override;
+	virtual void Landed(const FHitResult& Hit) override;
 
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	TObjectPtr<USpringArmComponent> CameraArm;
@@ -40,7 +47,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	TObjectPtr<UCameraComponent> Camera;
 
-	/** Shown only until the art has been imported. */
+	/** Shown only if the art has not been imported. */
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> PlaceholderBody;
 
@@ -54,7 +61,7 @@ protected:
 	float WalkSpeed = 500.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Movement")
-	float SprintSpeed = 800.0f;
+	float SprintSpeed = 700.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Movement")
 	float AimWalkSpeed = 280.0f;
@@ -74,6 +81,7 @@ protected:
 private:
 	void CreateInputActions();
 	void UpdateMoveSpeed();
+	void UpdateRecoil(float DeltaSeconds);
 
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
@@ -120,6 +128,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<UInputAction> RestartAction;
 
+	FRotator Kick = FRotator::ZeroRotator; // how far the last shots have thrown the view, in degrees
+	FRotator KickSpeed = FRotator::ZeroRotator;
+	int32 LastShotCount = 0;
 	bool bAiming = false;
 	bool bSprinting = false;
+	bool bStrolling = false;
 };

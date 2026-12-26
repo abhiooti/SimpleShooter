@@ -1,79 +1,203 @@
 #include "ShooterAnimInstance.h"
-#include "HealthComponent.h"
+#include "BattleEffects.h"
+#include "GameSounds.h"
 #include "WeaponComponent.h"
 #include "Animation/AnimSequence.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
-	constexpr float RunClipSpeed = 500.0f; // cm/s the run clips were animated for
+	constexpr float WalkClipSpeed = 300.0f; // cm/s that the clips were recorded at
+	constexpr float RunClipSpeed = 600.0f;
+	constexpr double FarthestTwist = 60.0;  // degrees between hips and chest before the feet have to follow
+	constexpr double TurnSpeed = 260.0;     // degrees per second
+	constexpr float TurnStepsPerSecond = 1.7f;
+	constexpr double HardLandingSpeed = 900.0; // a jump lands at about 420
 
-	/** Null if the art has not been imported yet. */
-	UAnimSequence* FindClip(const TCHAR* Name)
-	{
-		const FString Path = FString::Printf(TEXT("/Game/Animations/A_%s.A_%s"), Name, Name);
-		return ConstructorHelpers::FObjectFinderOptional<UAnimSequence>(*Path).Get();
-	}
+	// When the left hand is off the rifle in the reload clip.
+	constexpr double HandLeaves = 0.08;
+	constexpr double HandReturns = 1.82;
+
+	const TCHAR* Directions[] = { TEXT("Fwd"), TEXT("Fwd_Right"), TEXT("Right"), TEXT("Bwd_Right"), TEXT("Bwd"), TEXT("Bwd_Left"), TEXT("Left"), TEXT("Fwd_Left") };
 }
 
-UShooterAnimInstance::UShooterAnimInstance()
+void UShooterAnimInstance::NativeInitializeAnimation()
 {
-	Idle = FindClip(TEXT("Idle"));
-	Air = FindClip(TEXT("Air"));
-	Fire = FindClip(TEXT("Fire"));
-	Reload = FindClip(TEXT("Reload"));
-	Death = FindClip(TEXT("Death"));
-	for (const TCHAR* Name : { TEXT("Run_F"), TEXT("Run_B"), TEXT("Run_L"), TEXT("Run_R") })
+	Super::NativeInitializeAnimation();
+	if (Aim)
 	{
-		Moves.Add(FindClip(Name));
+		return;
+	}
+	Aim = LoadClip(TEXT("Rifle/MF_Rifle_Idle_ADS"));
+	Fire = LoadClip(TEXT("Rifle/MM_Rifle_Fire"));
+	Reload = LoadClip(TEXT("Rifle/MM_Rifle_Reload"));
+	JumpUp = LoadClip(TEXT("Rifle/Jump/MM_Rifle_Jump_Start"));
+	Falling = LoadClip(TEXT("Rifle/Jump/MM_Rifle_Jump_Fall_Loop"));
+	SoftLanding = LoadClip(TEXT("Rifle/Jump/MM_Rifle_Jump_RecoveryAdditive"));
+	HardLanding = LoadClip(TEXT("Rifle/Jump/MM_Rifle_Jump_Fall_Land"));
+	for (const TCHAR* Direction : Directions)
+	{
+		Walk.Add(LoadClip(*FString::Printf(TEXT("Rifle/Walk/MF_Rifle_Walk_%s"), Direction)));
+		Run.Add(LoadClip(*FString::Printf(TEXT("Rifle/Jog/MF_Rifle_Jog_%s"), Direction)));
+	}
+	for (const TCHAR* Name : { TEXT("Lgt_01"), TEXT("Lgt_02"), TEXT("Lgt_03"), TEXT("Lgt_04") })
+	{
+		LightHits.Add(LoadClip(*FString::Printf(TEXT("Rifle/HitReact/MM_HitReact_Front_%s"), Name)));
+	}
+	for (const TCHAR* Name : { TEXT("Med_01"), TEXT("Med_02"), TEXT("Hvy_01") })
+	{
+		HardHits.Add(LoadClip(*FString::Printf(TEXT("Rifle/HitReact/MM_HitReact_Front_%s"), Name)));
+	}
+	for (const TCHAR* Name : { TEXT("Front_01"), TEXT("Front_02"), TEXT("Front_03") })
+	{
+		FallBack.Add(LoadClip(*FString::Printf(TEXT("Death/MM_Death_%s"), Name)));
+	}
+	FallForward = LoadClip(TEXT("Death/MM_Death_Back_01"));
+}
+
+void UShooterAnimInstance::Flinch(const FVector& Along, bool bHard)
+{
+	const TArray<TObjectPtr<UAnimSequence>>& Hits = bHard ? HardHits : LightHits;
+	PlayFlinch(Hits[FMath::RandHelper(Hits.Num())]);
+}
+
+void UShooterAnimInstance::Die(const FVector& Along)
+{
+	bDead = true;
+	const bool bFromBehind = FVector::DotProduct(Along, GetOwningActor()->GetActorForwardVector()) > 0.0;
+	SetAimPitch(0.0f);
+	SetLegYaw(0.0f);
+	SetGripWeight(0.0f);
+	PlayBody(bFromBehind ? FallForward : FallBack[FMath::RandHelper(FallBack.Num())], 1.0f, false, 0.07f, true, true);
+}
+
+void UShooterAnimInstance::OnFootDown(bool bLeft)
+{
+	const AActor* Body = GetOwningActor();
+	const float Speed = static_cast<float>(Body->GetVelocity().Size2D());
+	const float Strength = FMath::GetMappedRangeValueClamped(FVector2f(150.0f, 600.0f), FVector2f(0.35f, 1.0f), Speed);
+	const FVector Foot = GetSkelMeshComponent()->GetSocketLocation(bLeft ? TEXT("ball_l") : TEXT("ball_r"));
+	GameSounds::PlayAt(Body, TEXT("Step"), Foot, Strength);
+	if (ABattleEffects* Effects = Speed > 350.0f ? ABattleEffects::Get(Body) : nullptr)
+	{
+		Effects->ShowStep(Foot, Strength);
 	}
 }
 
 void UShooterAnimInstance::ChooseClips(float DeltaSeconds)
 {
 	const ACharacter* Character = Cast<ACharacter>(TryGetPawnOwner());
-	const UHealthComponent* Health = Character ? Character->FindComponentByClass<UHealthComponent>() : nullptr;
 	const UWeaponComponent* Weapon = Character ? Character->FindComponentByClass<UWeaponComponent>() : nullptr;
-	if (!Health || !Weapon)
+	if (!Weapon || !Aim)
 	{
 		return;
 	}
-	if (!Health->IsAlive())
+	if (!bReady)
 	{
-		SetAimPitch(0.0f);
-		PlayBody(Death, 1.0f, false, 0.08f);
+		bReady = true;
+		LearnGrip(Aim);
+		LastYaw = Character->GetActorRotation().Yaw;
+		LastShotCount = Weapon->GetShotsFired();
+	}
+	if (bDead)
+	{
+		StopStrides(DeltaSeconds * 3.0f);
 		return;
 	}
 
 	const FVector Velocity = Character->GetVelocity();
 	const float Speed = static_cast<float>(Velocity.Size2D());
-	if (Character->GetCharacterMovement()->IsFalling())
+	const bool bFalling = Character->GetCharacterMovement()->IsFalling();
+	const bool bMoving = !bFalling && Speed > 15.0f;
+	if (bWasFalling && !bFalling)
 	{
-		PlayBody(Air, 1.0f, false);
+		bLandingHard = FallSpeed > HardLandingSpeed;
+		if (bLandingHard)
+		{
+			PlayBody(HardLanding, 0.8f, false, 0.05f, true);
+		}
+		else
+		{
+			PlayFlinch(SoftLanding); // the knees give a little
+			GameSounds::PlayAt(Character, TEXT("Step"), Character->GetNavAgentLocation(), 1.6f);
+		}
 	}
-	else if (Speed > 10.0f)
+	bWasFalling = bFalling;
+	FallSpeed = -Velocity.Z;
+	bLandingHard &= !bFalling && !bMoving && !IsBodyOver();
+
+	if (bFalling)
 	{
-		PlayBody(Moves[DirectionIndex(Velocity, Character->GetActorRotation())], FMath::Max(Speed / RunClipSpeed, 0.5f));
+		PlayBody(Velocity.Z > 80.0 ? JumpUp : Falling, 1.0f, Velocity.Z <= 80.0, 0.18f);
+		StopStrides(DeltaSeconds);
+	}
+	else if (!bLandingHard)
+	{
+		PlayBody(Aim, 1.0f, true, 0.2f);
+	}
+
+	if (bMoving)
+	{
+		const double Angle = FRotator::NormalizeAxis(Velocity.Rotation().Yaw - Character->GetActorRotation().Yaw);
+		PlayStrides(Walk, WalkClipSpeed, Run, RunClipSpeed, Angle, Speed, DeltaSeconds);
+	}
+	TurnLegs(*Character, !bMoving && !bFalling, DeltaSeconds);
+
+	if (Weapon->IsReloading())
+	{
+		// The clip always takes as long as the reload does.
+		PlayUpper(Reload, Reload ? Reload->GetPlayLength() / Weapon->ReloadSeconds : 1.0f, false, 0.12f);
+	}
+	else if (bMoving && Weapon->IsRaised())
+	{
+		PlayUpper(Aim, 1.0f, true, 0.1f); // a run carries the rifle low, so the arms need their own clip to aim
+	}
+	if (Weapon->GetShotsFired() != LastShotCount)
+	{
+		LastShotCount = Weapon->GetShotsFired();
+		PlayRecoil(Fire);
+	}
+	HoldRifle(*Weapon, DeltaSeconds);
+
+	const float Pitch = static_cast<float>(FRotator::NormalizeAxis(Character->GetBaseAimRotation().Pitch));
+	SetAimPitch(bMoving && !Weapon->IsRaised() ? Pitch * 0.35f : FMath::Clamp(Pitch, -55.0f, 55.0f));
+}
+
+void UShooterAnimInstance::HoldRifle(const UWeaponComponent& Weapon, float DeltaSeconds)
+{
+	const double Time = GetUpperTime();
+	const bool bHandAway = Weapon.IsReloading() && Time > HandLeaves && Time < HandReturns;
+	GripWeight = FMath::FInterpConstantTo(GripWeight, bHandAway ? 0.0f : 1.0f, DeltaSeconds, 8.0f);
+	SetGripWeight(FMath::SmoothStep(0.0f, 1.0f, GripWeight));
+}
+
+void UShooterAnimInstance::TurnLegs(const ACharacter& Character, bool bStanding, float DeltaSeconds)
+{
+	const double Yaw = Character.GetActorRotation().Yaw;
+	const double Turned = FRotator::NormalizeAxis(Yaw - LastYaw);
+	LastYaw = Yaw;
+	if (!bStanding)
+	{
+		bTurning = false;
+		LegYaw = FMath::FInterpTo(LegYaw, 0.0, DeltaSeconds, 10.0);
+		SetLegYaw(static_cast<float>(LegYaw));
+		return;
+	}
+
+	// The feet stay where they are while the chest looks around, until the twist gets too far.
+	LegYaw -= Turned;
+	bTurning = bTurning ? FMath::Abs(LegYaw) > 2.0 : FMath::Abs(LegYaw) > FarthestTwist;
+	if (bTurning)
+	{
+		PlayTurn(Walk[LegYaw < 0.0 ? 2 : 6], 0.55f, TurnStepsPerSecond, DeltaSeconds);
+		LegYaw = FMath::FInterpConstantTo(LegYaw, 0.0, DeltaSeconds, TurnSpeed);
 	}
 	else
 	{
-		PlayBody(Idle);
+		StopStrides(DeltaSeconds);
 	}
-
-	const bool bShot = Weapon->GetShotsFired() != LastShotCount;
-	LastShotCount = Weapon->GetShotsFired();
-	if (Weapon->IsReloading() && Reload)
-	{
-		// The clip always takes as long as the reload does.
-		PlayUpper(Reload, Reload->GetPlayLength() / Weapon->ReloadSeconds, false);
-	}
-	else if (Weapon->SecondsSinceLastShot() < 0.35f)
-	{
-		PlayUpper(Fire, 1.0f, false, 0.03f, bShot);
-	}
-
-	const float Pitch = static_cast<float>(FRotator::NormalizeAxis(Character->GetBaseAimRotation().Pitch));
-	SetAimPitch(FMath::Clamp(Pitch, -50.0f, 50.0f));
+	LegYaw = FMath::Clamp(LegYaw, -FarthestTwist * 1.5, FarthestTwist * 1.5);
+	SetLegYaw(static_cast<float>(LegYaw));
 }

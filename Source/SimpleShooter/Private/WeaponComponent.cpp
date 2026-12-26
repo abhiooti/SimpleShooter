@@ -1,14 +1,31 @@
 #include "WeaponComponent.h"
+#include "BattleEffects.h"
+#include "CharacterArt.h"
 #include "GameSounds.h"
 #include "HealthComponent.h"
-#include "ShotEffect.h"
 #include "CollisionQueryParams.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/HitResult.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/DamageType.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
+
+namespace
+{
+	const FName MuzzleSocket(TEXT("Muzzle"));
+	constexpr float RaiseSeconds = 0.11f;     // from a low carry to the shoulder
+	constexpr float StaysUpSeconds = 1.3f;    // after the last shot
+	constexpr float HardHitDamage = 20.0f;
+
+	// The rifle seen from the right hand. It is turned a little further than the template's own socket,
+	// so that the barrel points exactly ahead in the aiming animation.
+	const FTransform InHand(FRotator(17.70, 81.55, 9.42), FVector(-7.012, 2.049, 0.0));
+	const FVector EjectionPort(-2.5, 9.0, 10.0); // on the rifle, whose barrel points along +Y
+}
 
 UWeaponComponent::UWeaponComponent()
 {
@@ -22,8 +39,29 @@ void UWeaponComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void UWeaponComponent::AttachModel(USkeletalMeshComponent& Body)
+{
+	USkeletalMesh* Rifle = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Weapons/Rifle/Meshes/SKM_Rifle.SKM_Rifle"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Rifle || Model)
+	{
+		return;
+	}
+	Model = NewObject<USkeletalMeshComponent>(GetOwner(), TEXT("Rifle"));
+	Model->SetSkeletalMeshAsset(Rifle);
+	Model->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Model->SetupAttachment(&Body, TEXT("hand_r"));
+	Model->SetRelativeTransform(InHand);
+	Model->RegisterComponent();
+}
+
+bool UWeaponComponent::IsRaised() const
+{
+	return bAiming || bAlert || GetWorld()->GetTimerManager().IsTimerActive(FireTimer) || SecondsSinceLastShot() < StaysUpSeconds;
+}
+
 void UWeaponComponent::StartFire()
 {
+	bTriggerHeld = true;
 	FTimerManager& Timers = GetWorld()->GetTimerManager();
 	if (Timers.IsTimerActive(FireTimer))
 	{
@@ -31,13 +69,21 @@ void UWeaponComponent::StartFire()
 	}
 
 	// Waiting out what is left of the last shot stops fast clicking from beating the fire rate.
-	const float FirstDelay = FMath::Max(SecondsBetweenShots - SecondsSinceLastShot(), 0.0f);
+	// The first shot after a run also waits until the rifle is up.
+	const bool bCarriedLow = !IsRaised() && GetOwner()->GetVelocity().SizeSquared2D() > 400.0;
+	const float FirstDelay = FMath::Max(SecondsBetweenShots - SecondsSinceLastShot(), bCarriedLow ? RaiseSeconds : 0.0f);
+	bShotDue = true;
 	Timers.SetTimer(FireTimer, this, &UWeaponComponent::FireShot, SecondsBetweenShots, true, FirstDelay);
 }
 
-void UWeaponComponent::StopFire()
+void UWeaponComponent::StopFire(bool bAtOnce)
 {
-	GetWorld()->GetTimerManager().ClearTimer(FireTimer);
+	bTriggerHeld = false;
+	if (bAtOnce || !bShotDue)
+	{
+		bShotDue = false;
+		GetWorld()->GetTimerManager().ClearTimer(FireTimer);
+	}
 }
 
 void UWeaponComponent::Reload()
@@ -47,7 +93,7 @@ void UWeaponComponent::Reload()
 		return;
 	}
 	GetWorld()->GetTimerManager().SetTimer(ReloadTimer, this, &UWeaponComponent::FinishReload, ReloadSeconds, false);
-	GameSounds::PlayAt(this, TEXT("Reload"), GetComponentLocation(), 0.7f);
+	GameSounds::PlayAt(this, TEXT("Reload"), GetComponentLocation());
 }
 
 void UWeaponComponent::FinishReload()
@@ -72,6 +118,12 @@ float UWeaponComponent::GetSpreadDegrees() const
 
 void UWeaponComponent::FireShot()
 {
+	bShotDue = false;
+	if (!bTriggerHeld)
+	{
+		GetWorld()->GetTimerManager().ClearTimer(FireTimer); // this is the last one
+	}
+
 	APawn* Shooter = Cast<APawn>(GetOwner());
 	if (!Shooter || !Shooter->GetController() || IsReloading())
 	{
@@ -79,6 +131,11 @@ void UWeaponComponent::FireShot()
 	}
 	if (!Magazine.TakeRound())
 	{
+		if (!Magazine.CanReload())
+		{
+			GameSounds::PlayAt(this, TEXT("Dry"), GetComponentLocation());
+			StopFire();
+		}
 		Reload();
 		return;
 	}
@@ -97,15 +154,36 @@ void UWeaponComponent::FireShot()
 	Spread.AddShot(SecondsSinceLastShot());
 	LastShotTime = GetWorld()->GetTimeSeconds();
 	++ShotsFired;
-	const double ShotLength = bHit ? Hit.Distance : Range;
-	const FVector BarrelTip = Muzzle + ShotDirection * FMath::Min<double>(BarrelLength, ShotLength);
-	AShotEffect::Spawn(*GetWorld(), BarrelTip, Muzzle + ShotDirection * ShotLength, bHit);
-	static const TCHAR* ShotSounds[] = { TEXT("Shot_1"), TEXT("Shot_2"), TEXT("Shot_3") };
-	GameSounds::PlayAt(this, ShotSounds[ShotsFired % UE_ARRAY_COUNT(ShotSounds)], BarrelTip, 0.6f);
+	ShowShot(bHit ? Hit.ImpactPoint : TraceEnd, bHit ? &Hit : nullptr);
 
 	if (bHit)
 	{
 		DamageTarget(Hit, ShotDirection, *Shooter);
+	}
+}
+
+void UWeaponComponent::ShowShot(const FVector& End, const FHitResult* Hit) const
+{
+	// The bullet is traced from a fixed point, so that the game does not depend on the animation. What you see starts at the barrel.
+	const FVector Barrel = Model ? Model->GetSocketLocation(MuzzleSocket) : GetComponentLocation();
+	const FVector Along = (End - Barrel).GetSafeNormal();
+	GameSounds::PlayAt(this, TEXT("Shot"), Barrel);
+
+	ABattleEffects* Effects = ABattleEffects::Get(this);
+	if (!Effects)
+	{
+		return;
+	}
+	Effects->ShowShot(Barrel, Along);
+	Effects->ShowTracer(Barrel, End);
+	if (Model)
+	{
+		const FTransform Rifle = Model->GetComponentTransform();
+		Effects->ThrowCasing(Rifle.TransformPosition(EjectionPort), -Rifle.GetUnitAxis(EAxis::X), GetOwner()->GetVelocity());
+	}
+	if (Hit)
+	{
+		Effects->ShowHit(*Hit, Along);
 	}
 }
 
@@ -146,6 +224,9 @@ void UWeaponComponent::DamageTarget(const FHitResult& Hit, const FVector& ShotDi
 
 	const float Damage = ShooterRules::DamageAtDistance(BaseDamage, MinDamage, FalloffStart, FalloffEnd, Hit.Distance);
 	UGameplayStatics::ApplyPointDamage(Target, Damage, ShotDirection, Hit, Shooter.GetController(), &Shooter, UDamageType::StaticClass());
-	GameSounds::PlayAt(this, TEXT("Impact"), Hit.ImpactPoint, 0.8f);
+	if (ACharacter* Victim = Cast<ACharacter>(Target))
+	{
+		CharacterArt::TakeHit(*Victim, ShotDirection, Damage >= HardHitDamage, !TargetHealth->IsAlive());
+	}
 	OnHitTarget.Broadcast(!TargetHealth->IsAlive());
 }

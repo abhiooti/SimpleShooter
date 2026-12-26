@@ -1,5 +1,8 @@
 #include "ShooterCharacter.h"
+#include "BattleEffects.h"
 #include "CharacterArt.h"
+#include "CinematicDirector.h"
+#include "GameSounds.h"
 #include "HealthComponent.h"
 #include "ShooterAnimInstance.h"
 #include "ShooterGameMode.h"
@@ -21,9 +24,15 @@
 #include "InputModifiers.h"
 #include "UObject/ConstructorHelpers.h"
 
+namespace
+{
+	constexpr float StrollSpeed = 170.0f;
+	constexpr double HardLandingSpeed = 900.0;
+}
+
 AShooterCharacter::AShooterCharacter()
 {
-	PrimaryActorTick.bCanEverTick = true; // only for the aim zoom
+	PrimaryActorTick.bCanEverTick = true; // for the aim zoom and the recoil
 
 	GetCapsuleComponent()->InitCapsuleSize(42.0f, 96.0f);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block); // so bullets can hit it
@@ -33,6 +42,8 @@ AShooterCharacter::AShooterCharacter()
 	GetCharacterMovement()->bOrientRotationToMovement = false;
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
 	GetCharacterMovement()->AirControl = 0.35f;
+	GetCharacterMovement()->MaxAcceleration = 1700.0f; // a person needs a moment to get going and to stop
+	GetCharacterMovement()->BrakingDecelerationWalking = 1500.0f;
 
 	CameraArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraArm"));
 	CameraArm->SetupAttachment(RootComponent);
@@ -53,18 +64,17 @@ AShooterCharacter::AShooterCharacter()
 		PlaceholderBody->SetStaticMesh(BodyMesh.Object);
 	}
 
-	CharacterArt::SetUp(*this, TEXT("SK_Soldier"), UShooterAnimInstance::StaticClass(), { PlaceholderBody.Get() });
-
 	Health = CreateDefaultSubobject<UHealthComponent>(TEXT("Health"));
 
 	Weapon = CreateDefaultSubobject<UWeaponComponent>(TEXT("Weapon"));
 	Weapon->SetupAttachment(RootComponent);
-	Weapon->SetRelativeLocation(FVector(50.0, 9.5, 45.0));
+	Weapon->SetRelativeLocation(FVector(50.0, 17.0, 54.0)); // on the line of the barrel
 }
 
 void AShooterCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	CharacterArt::Dress(*this, UShooterAnimInstance::StaticClass(), *Weapon, *PlaceholderBody);
 	Health->OnDied.AddDynamic(this, &AShooterCharacter::HandleDeath);
 	UpdateMoveSpeed();
 }
@@ -75,6 +85,55 @@ void AShooterCharacter::Tick(float DeltaSeconds)
 
 	const float TargetLength = bAiming ? AimArmLength : HipArmLength;
 	CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, TargetLength, DeltaSeconds, AimZoomSpeed);
+	UpdateRecoil(DeltaSeconds);
+	if (bStrolling)
+	{
+		AddMovementInput(GetActorForwardVector(), 1.0f, true); // films switch off the player's own input
+	}
+}
+
+void AShooterCharacter::Face(double Yaw)
+{
+	const FRotator Turn(0.0, Yaw, 0.0);
+	SetActorRotation(Turn);
+	if (Controller)
+	{
+		Controller->SetControlRotation(Turn);
+	}
+}
+
+void AShooterCharacter::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+	if (-GetCharacterMovement()->Velocity.Z < HardLandingSpeed)
+	{
+		return;
+	}
+	GameSounds::PlayAt(this, TEXT("Land"), Hit.ImpactPoint);
+	if (ABattleEffects* Effects = ABattleEffects::Get(this))
+	{
+		Effects->ShowDustRing(Hit.ImpactPoint, 45.0, 16, 420.0);
+	}
+	const AShooterGameMode* GameMode = GetWorld()->GetAuthGameMode<AShooterGameMode>();
+	if (ACinematicDirector* Director = GameMode ? GameMode->GetDirector() : nullptr)
+	{
+		Director->AddShake(0.9f);
+	}
+}
+
+void AShooterCharacter::UpdateRecoil(float DeltaSeconds)
+{
+	if (Weapon->GetShotsFired() != LastShotCount)
+	{
+		LastShotCount = Weapon->GetShotsFired();
+		const float Strength = bAiming ? 0.65f : 1.0f;
+		KickSpeed += FRotator(14.0, FMath::FRandRange(-5.0, 5.0), FMath::FRandRange(-7.0, 7.0)) * Strength;
+	}
+	// A spring pulls the view back to where the player looks.
+	DeltaSeconds = FMath::Min(DeltaSeconds, 1.0f / 30.0f);
+	KickSpeed += (Kick * -260.0 + KickSpeed * -24.0) * DeltaSeconds;
+	Kick += KickSpeed * DeltaSeconds;
+	Camera->SetRelativeRotation(Kick);
 }
 
 void AShooterCharacter::CreateInputActions()
@@ -207,7 +266,7 @@ void AShooterCharacter::StartJump()
 
 void AShooterCharacter::DropControls()
 {
-	Weapon->StopFire();
+	Weapon->StopFire(true);
 	StopAim();
 	StopSprint();
 	StopJumping();
@@ -227,6 +286,11 @@ void AShooterCharacter::StopSprint()
 
 void AShooterCharacter::UpdateMoveSpeed()
 {
+	if (bStrolling)
+	{
+		GetCharacterMovement()->MaxWalkSpeed = StrollSpeed;
+		return;
+	}
 	// Aiming wins over sprinting.
 	GetCharacterMovement()->MaxWalkSpeed = bAiming ? AimWalkSpeed : (bSprinting ? SprintSpeed : WalkSpeed);
 }

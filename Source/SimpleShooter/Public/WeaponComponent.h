@@ -7,6 +7,7 @@
 #include "WeaponComponent.generated.h"
 
 class APawn;
+class USkeletalMeshComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnHitTargetSignature, bool, bKilled);
 
@@ -23,9 +24,20 @@ public:
 	UWeaponComponent();
 
 	void StartFire();
-	void StopFire();
+
+	/** A quick tap still gets its shot, unless it has to stop at once. */
+	void StopFire(bool bAtOnce = false);
 	void Reload();
 	void SetAiming(bool bNewAiming) { bAiming = bNewAiming; }
+
+	/** Keeps the rifle up between two bursts. */
+	void SetAlert(bool bNewAlert) { bAlert = bNewAlert; }
+
+	/** Puts the rifle's model into the right hand. Until then the gun is invisible. */
+	void AttachModel(USkeletalMeshComponent& Body);
+
+	/** The rifle is up, or should be. When it is not, a running character carries it low. */
+	bool IsRaised() const;
 
 	bool IsReloading() const;
 	int32 GetLoadedAmmo() const { return Magazine.Loaded; }
@@ -59,14 +71,10 @@ public:
 	float SecondsBetweenShots = 0.11f;
 
 	UPROPERTY(EditAnywhere, Category = "Weapon", meta = (ClampMin = "0.01"))
-	float ReloadSeconds = 1.6f;
+	float ReloadSeconds = 2.2f; // as long as the animation, so the hands move at a natural speed
 
 	UPROPERTY(EditAnywhere, Category = "Weapon")
 	float AimSpreadMultiplier = 0.4f;
-
-	/** The rifle's muzzle is this far in front of where the bullet trace starts, so a gun pushed into a wall still hits the wall. */
-	UPROPERTY(EditAnywhere, Category = "Weapon")
-	float BarrelLength = 55.0f;
 
 	ShooterRules::Magazine Magazine;
 	ShooterRules::Spread Spread;
@@ -81,10 +89,17 @@ private:
 	/** The point under the crosshair, or the end of the range if nothing is there. */
 	FVector FindAimPoint(const APawn& Shooter) const;
 	void DamageTarget(const FHitResult& Hit, const FVector& ShotDirection, APawn& Shooter);
+	void ShowShot(const FVector& End, const FHitResult* Hit) const;
+
+	UPROPERTY()
+	TObjectPtr<USkeletalMeshComponent> Model;
 
 	FTimerHandle FireTimer;
 	FTimerHandle ReloadTimer;
 	double LastShotTime = -1000.0;
 	int32 ShotsFired = 0;
 	bool bAiming = false;
+	bool bAlert = false;
+	bool bTriggerHeld = false;
+	bool bShotDue = false; // the trigger was pulled, but the first shot has not left yet
 };

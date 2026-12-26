@@ -1,4 +1,4 @@
-"""Builds every model and animation for Simple Shooter with Blender.
+"""Builds the props and the level of Simple Shooter with Blender.
 
     pip install bpy==5.3.1        (needs Python 3.13)
     python build.py
@@ -17,10 +17,8 @@ import bpy
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import characters  # noqa: E402
-import scenes  # noqa: E402,F401  (adds its clips to the characters)
 import world  # noqa: E402
-from artkit import Materials, attach, export_fbx, make_skeleton, new_scene, record  # noqa: E402
+from artkit import Materials, export_fbx, new_scene  # noqa: E402
 
 EXPORT, BLEND = HERE.parent / "Export", HERE.parent / "Blend"
 
@@ -29,22 +27,6 @@ def save_blend(name):
     BLEND.mkdir(parents=True, exist_ok=True)
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=str(BLEND / f"{name}.blend"), compress=True)
-
-
-def build_character(build, with_animations):
-    scene = new_scene()
-    rig = make_skeleton()
-    body = build(Materials(HERE / "materials.json"))
-    attach(body, rig)
-    export_fbx(EXPORT / "Characters" / f"{body.name}.fbx", [rig, body])
-    # Both characters share the skeleton, so one set of animation files is enough.
-    for name, (seconds, pose_at) in characters.ANIMATIONS.items():
-        action = record(rig, name, seconds, pose_at)
-        scene.frame_start, scene.frame_end = 0, round(seconds * scene.render.fps)
-        if with_animations:
-            export_fbx(EXPORT / "Animations" / f"A_{name}.fbx", [rig], animated=True)
-    rig.animation_data.action = bpy.data.actions[next(iter(characters.ANIMATIONS))]
-    save_blend(body.name)
 
 
 def build_world():
@@ -76,7 +58,5 @@ def build_world():
 
 
 if __name__ == "__main__":
-    build_character(characters.HERO, True)
-    build_character(characters.ENEMY, False)
     build_world()
     print("Done:", EXPORT)

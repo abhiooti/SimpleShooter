@@ -34,7 +34,6 @@ def wall(m):
     s.box("WallPanel", (184, 14, 180), (97, -21, 135), top=(0.97, 1), bevel=5)
     s.box("WallPanel", (380, 14, 90), (0, -21, 330), bevel=5)
     s.box("Gunmetal", (396, 24, 34), (0, -22, 18), bevel=4)
-    s.box("GlowCyan", (340, 4, 6), (0, -27, 252), bevel=1)
     s.box("Gunmetal", (404, 60, 26), (0, 0, 428), bevel=5)
     for x in (-150, 150):
         s.box("HazardYellow", (30, 2, 12), (x, -29, 60), bevel=0.5)
@@ -47,9 +46,6 @@ def pillar(m):
     s.box("Gunmetal", (130, 130, 40), (0, 0, 20), top=(0.88, 0.88), bevel=5)
     s.box("WallPanel", (92, 92, 430), (0, 0, 240), bevel=12)
     s.box("WallDark", (100, 100, 60), (0, 0, 150), bevel=6)
-    for turn in range(4):
-        angle = turn * math.pi / 2
-        s.box("GlowCyan", (7, 3, 210), (math.sin(angle) * 46.5, -math.cos(angle) * 46.5, 310), turn=(0, 0, turn * 90), bevel=1)
     s.box("Gunmetal", (120, 120, 30), (0, 0, 465), top=(0.9, 0.9), bevel=5)
     return s
 
@@ -60,7 +56,6 @@ def barrier(m):
     s.box("WallPanel", (232, 46, 96), (0, 0, 66), top=(0.95, 0.5), bevel=6)
     s.box("Gunmetal", (226, 28, 10), (0, 0, 117), bevel=3)
     for side in (-1, 1):
-        s.box("GlowCyan", (120, 3, 5), (0, side * 21, 78), turn=(side * 7, 0, 0), bevel=1)
         for x in (-88, 88):
             s.box("HazardYellow", (22, 4, 46), (x, side * 21.5, 62), turn=(side * 7, 0, 0), bevel=1)
     return s
@@ -79,7 +74,6 @@ def crate(m):
     for turn in range(4):
         angle = turn * math.pi / 2
         s.box("WallDark", (44, 4, 26), (math.sin(angle) * 57, -math.cos(angle) * 57, 58), turn=(0, 0, turn * 90), bevel=2)
-        s.box("GlowWarm", (16, 2, 4), (math.sin(angle) * 59.4, -math.cos(angle) * 59.4, 62), turn=(0, 0, turn * 90), bevel=0.6)
     return s
 
 
@@ -130,7 +124,7 @@ def generator(m):
     s.box("Gunmetal", (250, 170, 24), (0, 0, 12), bevel=4)
     s.box("WallPanel", (220, 140, 130), (0, 0, 88), top=(0.92, 0.9), bevel=9)
     s.rod("WallDark", (-60, 0, 150), (-60, 0, 196), 44, segments=28)
-    s.rod("GlowCyan", (-60, 0, 194), (-60, 0, 199), 32, segments=28)
+    s.ring("Steel", 30, 5, (-60, 0, 197), segments=28)
     for index in range(6):
         s.box("Rubber", (100, 4, 5), (50, -72, 60 + index * 14), bevel=1)
         s.box("Rubber", (100, 4, 5), (50, 72, 60 + index * 14), bevel=1)
@@ -154,7 +148,7 @@ def tower(m):
                     across, out = -120 + column * 80, 228 - level * 4.5
                     x = math.cos(angle) * across + math.sin(angle) * out
                     y = math.sin(angle) * across - math.cos(angle) * out
-                    s.box("GlowWarm" if (level + column) % 3 else "GlowCyan", (44, 8, 26), (x, y, 980 + level * 100), turn=(0, 0, turn * 90), bevel=2)
+                    s.box("GlowWarm" if (level * 7 + column * 3 + turn) % 5 == 0 else "Rubber", (44, 8, 26), (x, y, 980 + level * 100), turn=(0, 0, turn * 90), bevel=2)
     s.rod("Steel", (120, 60, 1540), (120, 60, 2050), 9, end_radius=3)
     s.ball("GlowRed", (26, 26, 26), (120, 60, 2050), segments=12)
     s.rod("Gunmetal", (-90, -40, 1540), (-90, -40, 1640), 60, segments=20)
@@ -166,13 +160,12 @@ def dropship(m):
     s = Shape("SM_Dropship", m)
     body = [((0, -430, -14), 34, 26), ((0, -380, -4), 82, 60), ((0, -290, 14), 122, 92), ((0, -120, 24), 150, 112), ((0, 160, 26), 150, 114), ((0, 330, 40), 118, 88), ((0, 470, 64), 66, 46)]
     s.tube("ArmourWhite", body, square=3.4, segments=32)
-    s.tube("GlowCyan", [((0, -392, 22), 56, 30), ((0, -330, 44), 84, 40), ((0, -262, 66), 82, 38)], square=3.0, segments=24)      # cockpit glass
+    s.tube("Glass", [((0, -392, 22), 56, 30), ((0, -330, 44), 84, 40), ((0, -262, 66), 82, 38)], square=3.0, segments=24)      # cockpit
     s.box("ArmourBlue", (250, 330, 18), (0, 30, 136), top=(0.8, 0.85), bevel=6)
     s.box("Gunmetal", (210, 420, 40), (0, 10, -84), top=(1.15, 1.05), bevel=8)
     s.box("GlowWarm", (120, 200, 6), (0, 30, -106), bevel=2)                                                                       # open hatch
     for side in (-1, 1):
         s.box("ArmourBlue", (6, 250, 46), (side * 150, 20, 34), bevel=2)
-        s.box("GlowCyan", (5, 170, 7), (side * 154, 20, 34), bevel=1)
         s.rod("Gunmetal", (side * 80, 20, 104), (side * 300, 20, 118), 26, segments=12)
         for y in (-180, 250):                                                                                                    # four engines
             reach = 300 if y < 0 else 270
@@ -180,7 +173,7 @@ def dropship(m):
             s.rod("ArmourWhite", (side * reach, y, 40), (side * reach, y, 150), 70, end_radius=58, segments=28)
             s.ring("Gunmetal", 70, 9, (side * reach, y, 40), segments=32)
             s.ring("ArmourBlue", 62, 7, (side * reach, y, 148), segments=32)
-            s.rod("GlowCyan", (side * reach, y, 34), (side * reach, y, 40), 52, segments=28)
+            s.rod("GlowWarm", (side * reach, y, 34), (side * reach, y, 40), 52, segments=28)
         s.box("ArmourWhite", (12, 130, 150), (side * 74, 420, 150), turn=(-24, side * 14, 0), top=(1, 0.55), bevel=4)              # tail fins
         s.box("GlowRed", (14, 10, 30), (side * 92, 468, 206), turn=(-24, side * 14, 0), bevel=2)
         s.rod("Gunmetal", (side * 60, -400, -40), (side * 60, -500, -46), 7, segments=12)
@@ -238,10 +231,10 @@ def layout():
     for x in (-1, 1):
         for y in (-1, 1):
             lights.append({"at": (x * 1500, y * 1920, 490), "color": (1.0, 0.62, 0.3), "power": 9000, "radius": 1600})
-            lights.append({"at": (x * 900, y * 780, 330), "color": (0.25, 0.75, 1.0), "power": 3500, "radius": 1100})
+            lights.append({"at": (x * 900, y * 780, 330), "color": (1.0, 0.82, 0.62), "power": 2500, "radius": 1100})
     return pieces, lights
 
 
-SUN = {"pitch": -16, "yaw": 40, "color": (1.0, 0.5, 0.26), "lux": 4.0, "sky": (0.09, 0.12, 0.28), "sky_light": 1.2, "fog": (0.4, 0.24, 0.21), "fog_density": 0.012}
+SUN = {"pitch": -14, "yaw": 40, "color": (1.0, 0.86, 0.72), "lux": 7.0, "sky_light": 1.1, "fog": (0.05, 0.04, 0.035), "fog_density": 0.02}
 START = (0, -350)
 NAV_SIZE = (4400, 4400)

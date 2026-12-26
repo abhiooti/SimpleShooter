@@ -1,4 +1,5 @@
 #include "Dropship.h"
+#include "BattleEffects.h"
 #include "GameSounds.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -30,7 +31,7 @@ ADropship::ADropship()
 	Engines = CreateDefaultSubobject<UPointLightComponent>(TEXT("Engines"));
 	Engines->SetupAttachment(RootComponent);
 	Engines->SetRelativeLocation(FVector(0.0, 0.0, -160.0));
-	Engines->SetLightColor(FLinearColor(0.25f, 0.75f, 1.0f));
+	Engines->SetLightColor(FLinearColor(1.0f, 0.62f, 0.35f));
 	Engines->SetIntensity(30000.0f);
 	Engines->SetAttenuationRadius(1200.0f);
 	Engines->SetCastShadows(false);
@@ -47,7 +48,7 @@ ADropship* ADropship::Spawn(UWorld& World, const FVector& From, const FVector& H
 		Ship->End = To;
 		Ship->Wait = HoverSeconds;
 		Ship->Heading = Ship->GetActorRotation().Yaw;
-		GameSounds::Play(Ship, TEXT("Dropship"), 0.9f);
+		GameSounds::Play(Ship, TEXT("Dropship"));
 	}
 	return Ship;
 }
@@ -60,6 +61,24 @@ FVector ADropship::PlaceAt(float Seconds) const
 	return FMath::Lerp(Start, Middle, FMath::InterpEaseOut(0.0f, 1.0f, In, 2.4f)) + (End - Middle) * FMath::Cube(Out) + Sway;
 }
 
+void ADropship::BlowDust()
+{
+	constexpr float Interval = 0.11f;
+	constexpr double Reach = 1300.0; // no dust from higher up
+	if (Age < NextDust)
+	{
+		return;
+	}
+	NextDust = Age + Interval;
+	FHitResult Ground;
+	const FVector Place = GetActorLocation();
+	ABattleEffects* Effects = ABattleEffects::Get(this);
+	if (Effects && GetWorld()->LineTraceSingleByObjectType(Ground, Place, Place - FVector(0.0, 0.0, Reach), FCollisionObjectQueryParams(ECC_WorldStatic)))
+	{
+		Effects->ShowDustRing(Ground.ImpactPoint, 260.0, 4, 1100.0 * (1.0 - Ground.Distance / Reach) + 200.0);
+	}
+}
+
 void ADropship::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -70,6 +89,8 @@ void ADropship::Tick(float DeltaSeconds)
 		Destroy();
 		return;
 	}
+
+	BlowDust();
 
 	// It leans against its own braking and into its own acceleration, like a helicopter.
 	constexpr float Step = 0.1f;

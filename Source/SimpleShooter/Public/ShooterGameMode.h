@@ -8,7 +8,6 @@ class ACinematicDirector;
 class APawn;
 class AShooterCharacter;
 class AShooterEnemy;
-class USoundBase;
 
 UENUM(BlueprintType)
 enum class EShooterMatchState : uint8
@@ -35,7 +34,7 @@ public:
 	/** When the last wave began, for its title. */
 	double GetWaveStartTime() const { return WaveStartTime; }
 
-	const ACinematicDirector* GetDirector() const { return Director.Get(); }
+	ACinematicDirector* GetDirector() const { return Director.Get(); }
 	bool IsFilmPlaying() const;
 	void SkipFilm() const;
 
@@ -67,6 +66,9 @@ private:
 	void PlayWin(AShooterCharacter& Player, const AActor* LastEnemy);
 	void PlayLoss(AShooterCharacter& Player);
 
+	/** The way with the most room to walk, starting from where the character looks. */
+	double FindOpenWay(const AShooterCharacter& Player) const;
+
 	void StartNextWave();
 	bool FindSpawnPoint(const APawn& Player, FVector& OutLocation) const;
 	AShooterEnemy* SpawnEnemy(const FVector& Location, double Yaw);
@@ -76,10 +78,6 @@ private:
 
 	UFUNCTION()
 	void HandlePlayerDied(AActor* Victim, AController* Killer);
-
-	/** Held here so that no sound is unloaded during a match. */
-	UPROPERTY()
-	TArray<TObjectPtr<USoundBase>> Sounds;
 
 	TWeakObjectPtr<ACinematicDirector> Director;
 	TArray<TWeakObjectPtr<AShooterEnemy>> IntroEnemies;

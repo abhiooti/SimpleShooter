@@ -9,3 +9,6 @@ Saved/
 *.slnx
 Tests/build/
 __pycache__/
+
+# Epic's own content is copied from the engine by Art/import_art.py and may not be shared here. The rest of Content is made by the same script.
+/Content/

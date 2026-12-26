@@ -36,6 +36,7 @@ struct FCameraShot
 	float Speed = 1.0f;      // of the game during this shot
 	bool bOrbit = false;     // swing around the target instead of moving in a straight line
 	bool bAnySide = false;   // may be mirrored left to right when something is in the way
+	bool bStay = false;      // keep the camera where the target stood when the shot began, on the ground below it
 	bool bFadeIn = false;
 	bool bHold = false;      // stay on the last frame until the level restarts
 	TArray<FShotCue> Cues;   // in order of time

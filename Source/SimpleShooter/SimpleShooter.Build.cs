@@ -14,7 +14,10 @@ public class SimpleShooter : ModuleRules
 			"InputCore",
 			"EnhancedInput",
 			"AIModule",
+			"AnimationCore",
 			"NavigationSystem",
+			"PhysicsCore",
+			"ProceduralMeshComponent",
 			"GameplayTasks",
 			"CinematicCamera"
 		});

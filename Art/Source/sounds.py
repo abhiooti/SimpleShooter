@@ -1,183 +1,100 @@
-"""Makes every sound effect and the music from maths. Nothing is recorded or downloaded.
+"""Mixes every sound in the game from real recordings. The recordings and who made them are in Recordings/CREDITS.md.
 
-    pip install numpy
+    pip install numpy      (and ffmpeg, to read the recordings)
     python sounds.py
 
 Writes .wav files to ../Export/Sounds.
 """
 
-import wave
-from pathlib import Path
-
-import numpy as np
-
-RATE = 44100
-OUT = Path(__file__).resolve().parent.parent / "Export" / "Sounds"
-rng = np.random.default_rng(8)
+from audiokit import band, boost, curve, drive, loop, mix, onsets, save, snap, space, take
 
 
-def times(seconds):
-    return np.arange(int(seconds * RATE)) / RATE
+def shots():
+    """A real AK-47, close by. The crack comes from the close microphone and the roll from the far one."""
+    for index in range(1, 5):
+        crack = curve(take(f"rifle_{index}", 0, 1.6), [(0, 1), (0.12, 0.9), (0.5, 0.45), (1.6, 0.15)])
+        body = boost(band(crack, 45, 9000, 2), 130, 1.7)
+        roll = band(take(f"rifle_far_{1 + index % 2}", 0, 2.4), 80, 5000, 2)
+        action = band(take("bolt", 0.0, 0.42, pitch=1.15), 1200, None)
+        save(f"Shot_{index}", mix(2.2, (0, 1, drive(body, 1.6)), (0.004, 0.35, roll), (0.035, 0.1, action)), 0.3)
 
 
-def noise(seconds, low, high):
-    """Hiss between two frequencies."""
-    count = int(seconds * RATE)
-    spectrum = np.fft.rfft(rng.standard_normal(count))
-    pitch = np.fft.rfftfreq(count, 1 / RATE)
-    spectrum *= 1 / (1 + (low / np.maximum(pitch, 1)) ** 4) / (1 + (pitch / high) ** 4)
-    sound = np.fft.irfft(spectrum, count)
-    return sound / np.abs(sound).max()
+def handling():
+    """Timed to the hands in Epic's reload animation, which is 2.2 seconds long."""
+    cloth = band(take("cloth_1"), 200, 6000)
+    save("Reload", space(mix(2.2,
+        (0.05, 0.12, cloth),
+        (0.22, 0.6, take("mag_2")), (0.30, 0.45, take("handle_gun", 1.03, 0.12)),
+        (0.60, 0.2, cloth), (0.72, 0.08, take("armour_2", 0.0, 0.3)),
+        (1.00, 0.85, take("mag_1", pitch=0.9)), (1.08, 0.35, take("body_1", 0, 0.2)),
+        (1.48, 0.9, take("bolt", 0.0, 0.47)), (1.86, 0.16, cloth)), 0.35, 0.08), 0.13)
+    save("Dry", take("gear_clicks", 1.12, 0.2), 0.08)
+    drops = [take("coin", 0.05, 0.9, pitch=1.5), take("coin", 0.19, 0.7, pitch=1.3), take("coin", 0.05, 0.9, pitch=1.75)]
+    for index, drop in enumerate(drops, 1):
+        save(f"Casing_{index}", band(drop, 2200, None), 0.045)
 
 
-def sweep(seconds, pitches):
-    """A sine that slides through [(time, frequency), ...]."""
-    t = times(seconds)
-    return np.sin(2 * np.pi * np.cumsum(np.interp(t, *zip(*pitches))) / RATE)
+def hits():
+    """A round going into dirt, off steel and into a body."""
+    for index, start in enumerate((0.1, 0.25, 0.0), 1):
+        stones = snap(take("rocks_1" if index < 3 else "rocks_2", start, 0.5, pitch=1.15))
+        slap = snap(band(take(f"thud_{index}", 0.05, 0.6, pitch=1.6), 90, 3000))
+        save(f"HitGround_{index}", space(mix(0.6, (0, 0.8, slap), (0, 0.6, band(stones, 700, None)), (0.09, 0.25, take(f"step_sand_{index}"))), 0.4, 0.1), 0.15)
+        struck = take("metal_hit_1", onsets("metal_hit_1")[index], 0.2, pitch=1.35)
+        whine = curve(take(f"ping_{index}", 0, 0.7, pitch=0.8), [(0, 0.2), (0.05, 1), (0.7, 0)])
+        save(f"HitMetal_{index}", space(mix(0.8, (0, 1, struck), (0.004, 0.22, whine)), 0.5, 0.12), 0.15)
+        meat = take(("wet_1", "wet_2", "body_3")[index - 1], 0.0 if index > 1 else 0.05, 0.35, pitch=1.1)
+        punch = band(take(f"body_{index}", 0, 0.3, pitch=0.85), 60, 2500)
+        save(f"HitBody_{index}", curve(mix(0.4, (0, 1, punch), (0.004, 0.55, meat)), [(0, 1), (0.06, 0.8), (0.4, 0)]), 0.17)
 
 
-def fade(seconds, decay, attack=0.002):
-    t = times(seconds)
-    return np.minimum(t / attack, 1) * np.exp(-t / decay)
+def bodies():
+    for index in range(1, 7):
+        foot = take(f"step_sand_{index}", fade_in=0.004)
+        heel = band(take(f"boot_{1 + index % 4}", 0, 0.3), 50, 700)
+        rattle = band(take("armour_2", 0.1 * (index % 3), 0.16), 900, None)
+        save(f"Step_{index}", mix(0.45, (0, 0.8, foot), (0, 0.5, heel), (0.03, 0.05, rattle)), 0.075)
+    for index in range(1, 5):
+        save(f"Hurt_{index}", space(snap(band(take(f"pain_{index}", fade_out=0.08, pitch=0.94), 110), floor=0.12), 0.3, 0.06), 0.14)
+    for index in range(1, 4):
+        save(f"Death_{index}", space(snap(band(take(f"death_{index}", fade_out=0.15, pitch=0.93), 110), floor=0.12), 0.5, 0.08), 0.14)
+    fall = [(0, 0.9, band(take("body_3", pitch=0.7), 40, 2500)), (0.02, 0.8, band(take("jump_1", pitch=0.8), 40, 900)), (0.03, 0.25, take("armour_1", 1.2, 0.5)),
+            (0.16, 0.45, band(take("body_2", pitch=0.8), 60, 2500)), (0.2, 0.3, take("step_sand_4", pitch=0.8)), (0.3, 0.14, take("armour_2"))]
+    save("Fall", mix(1.2, *fall), 0.16)
+    save("Land", space(mix(1.6, *fall, (0, 0.7, band(take("thud_1", 0.2, 0.7, pitch=0.7), 30, 300)), (0.02, 0.6, take("step_sand_2", pitch=0.7))), 0.6, 0.1), 0.22)
 
 
-def bell(seconds, base, partials, decay):
-    """Struck metal: partials that do not line up, where the high ones die first."""
-    t = times(seconds)
-    sound = np.zeros_like(t)
-    for ratio, loud in partials:
-        for detune in (0.9985, 1.0015):  # two close tones beat against each other and shimmer
-            sound += loud * np.sin(2 * np.pi * base * ratio * detune * t + rng.uniform(0, 6)) * np.exp(-t * ratio ** 0.7 / decay)
-    return sound
+def places():
+    wind = band(take("storm_wind", 0, 44), 90, 4000, 2)
+    battle = band(take("far_blast", 0, 5, fade_out=1.0), 30, 420)
+    save("Ambience", loop(mix(44, (0, 1, wind), (9.0, 0.22, battle), (26.5, 0.16, battle), (28.0, 0.12, battle)), 4), 0.05, mono=False)
+
+    # An old siren, heard across the yard.
+    call = space(band(take("siren", 0.1, 3.7, fade_in=0.4, fade_out=1.4, pitch=0.9), 250, 2600), 2.0, 0.6, 1800)
+    hit = space(band(take("drums", 5.24, 0.55), 30, 900), 2.2, 0.5, 1200)
+    save("Wave", mix(6.5, (0, 0.6, call), (0, 0.8, hit)), 0.12, mono=False)
+
+    blades = curve(take("helicopter", 0.04, 10.5), [(0, 0), (2.6, 1), (4.6, 1), (8, 0.2), (10.4, 0)])
+    engine = curve(band(take("storm_wind", 5, 10.4, pitch=1.6), 200, 5000), [(0, 0.1), (2.6, 1), (4.6, 1), (8, 0.3), (10.4, 0)])
+    thrust = curve(band(mix(10.4, (0, 1, take("rocket", 0, 6, fade_in=1.5, fade_out=1)), (4.6, 1, take("rocket", 0, 6, fade_in=1, fade_out=2))), 25, 500), [(0, 0), (2.6, 0.8), (4.6, 0.8), (8.5, 0.15), (10.4, 0)])
+    save("Dropship", mix(10.4, (0, 1, boost(blades, 90, 2.2)), (0, 0.5, engine), (0, 0.5, thrust)), 0.2, mono=False)
 
 
-def mix(seconds, *parts):
-    """Adds (start, volume, sound) parts together."""
-    sound = np.zeros(int(seconds * RATE))
-    for start, volume, part in parts:
-        at = int(start * RATE)
-        part = part[:len(sound) - at]
-        sound[at:at + len(part)] += volume * part
-    return sound
+def endings():
+    boom = space(band(take("drums", 5.24, 0.55), 28, 1200), 2.8, 0.7, 1500)
+    toll = curve(band(take("clang_1", 0, 5, pitch=0.5), 40, 1400), [(0, 1), (5, 0.1)])
+    air = curve(band(take("drone", 12, 7, fade_in=1.5, fade_out=3), 60, 1500), [(0, 0.3), (2, 1), (7, 0)])
+    save("Win", mix(7, (0, 1, boom), (0.56, 0.7, boom), (1.12, 1.1, boom), (1.12, 0.5, air)), 0.16, mono=False)
+    save("Lose", mix(7, (0, 0.9, boom), (0.02, 0.6, toll), (0.3, 0.8, band(air, 40, 500))), 0.16, mono=False)
 
 
-def echo(sound, seconds=0.5, amount=0.25):
-    """A walled yard."""
-    t = times(seconds)
-    tail = rng.standard_normal(len(t)) * np.exp(-t / (seconds / 5))
-    size = len(sound) + len(tail)
-    wet = np.fft.irfft(np.fft.rfft(sound, size) * np.fft.rfft(tail, size), size)
-    dry = np.pad(sound, (0, len(tail)))
-    return dry + amount * wet / np.abs(wet).max() * np.abs(sound).max()
-
-
-def loop(sound, overlap):
-    """Folds the end over the start so that it repeats without a gap."""
-    count = int(overlap * RATE)
-    rise = np.sqrt(np.linspace(0, 1, count))
-    body = sound[:-count].copy()
-    body[:count] = body[:count] * rise + sound[-count:] * rise[::-1]
-    return body
-
-
-def save(name, sound, level=0.85):
-    OUT.mkdir(parents=True, exist_ok=True)
-    sound = np.tanh(1.2 * sound / np.abs(sound).max()) / np.tanh(1.2) * level
-    with wave.open(str(OUT / f"S_{name}.wav"), "wb") as file:
-        file.setnchannels(1)
-        file.setsampwidth(2)
-        file.setframerate(RATE)
-        file.writeframes((sound * 32767).astype("<i2").tobytes())
-
-
-def whoosh(seconds, peak, low, high):
-    t = times(seconds)
-    shape = np.exp(-((t - peak) / (seconds * 0.16)) ** 2)
-    body = noise(seconds, low, high) * shape
-    return body + 0.25 * noise(seconds, high, high * 2.5) * shape ** 3
-
-
-def thump(seconds, start, end, decay):
-    return sweep(seconds, [(0, start), (0.06, end), (seconds, end * 0.8)]) * fade(seconds, decay)
-
-
-def saw(pitch, seconds, voices=5, spread=0.006):
-    """Several slightly detuned saw waves, the basis of the music."""
-    t = times(seconds)
-    return sum(2 * ((pitch * (1 + spread * (voice - voices // 2)) * t + rng.uniform()) % 1) - 1 for voice in range(voices)) / voices
-
-
-def dull(sound, top):
-    """Takes the high notes away. `top` may change over the sound, given as two numbers."""
-    low, high = top if isinstance(top, tuple) else (top, top)
-    size = 4096
-    padded = np.pad(sound, (size, size))
-    window = np.hanning(size + 1)[:size]
-    out = np.zeros_like(padded)
-    pitch = np.fft.rfftfreq(size, 1 / RATE)
-    for at in range(0, len(padded) - size, size // 2):
-        cut = low + (high - low) * at / len(padded)
-        out[at:at + size] += np.fft.irfft(np.fft.rfft(padded[at:at + size] * window) / (1 + (pitch / cut) ** 4), size)
-    return out[size:size + len(sound)]
-
-
-def make_effects():
-    for index, pitch in enumerate((210, 235, 190), start=1):
-        save(f"Shot_{index}", mix(0.4, (0, 1.2, noise(0.2, 700, 7000) * fade(0.2, 0.022)), (0, 1.3, thump(0.3, pitch, 60, 0.045)), (0.01, 0.4, sweep(0.12, [(0, 2400), (0.12, 500)]) * fade(0.12, 0.03)), (0.03, 0.3, noise(0.35, 300, 2500) * fade(0.35, 0.09))), 0.6)
-    save("Impact", mix(0.3, (0, 1, noise(0.1, 1500, 9000) * fade(0.1, 0.015)), (0, 0.6, sweep(0.2, [(0, 1900), (0.2, 700)]) * fade(0.2, 0.04))), 0.4)
-    save("Reload", mix(1.6, *((at, loud, noise(0.06, low, 7000) * fade(0.06, 0.01) + 0.6 * thump(0.06, 500, 220, 0.012)[:int(0.06 * RATE)]) for at, loud, low in ((0.3, 0.8, 1500), (0.38, 0.5, 2500), (1.12, 1, 900), (1.2, 0.6, 2000), (1.42, 0.9, 1800)))), 0.5)
-    save("RobotDown", echo(mix(1.3, (0, 1, thump(0.8, 170, 40, 0.16)), (0, 0.9, noise(0.6, 300, 5000) * fade(0.6, 0.1)), (0.05, 0.4, sweep(0.9, [(0, 900), (0.3, 300), (0.9, 60)]) * fade(0.9, 0.3)), (0.8, 0.8, thump(0.4, 110, 45, 0.1))), 0.6), 0.8)
-    save("Wave", echo(mix(1.6, *((at, 0.6, dull(saw(110, 0.5) + saw(116.5, 0.5), 1400) * np.minimum(times(0.5) / 0.02, 1) * np.minimum((0.5 - times(0.5)) / 0.1, 1)) for at in (0, 0.65))), 0.9), 0.45)
-    save("Win", echo(mix(3.8, *((at, 0.35, dull(saw(pitch, length), 2600) * np.minimum(times(length) / 0.05, 1) * np.minimum((length - times(length)) / 0.6, 1)) for at, length, pitch in ((0, 3.6, 146.8), (0.3, 3.3, 220), (0.6, 3.0, 293.7), (0.9, 2.7, 370))), (0, 1, thump(1.2, 90, 36, 0.3)), (0.9, 1, thump(1.2, 90, 36, 0.3))), 1.2), 0.8)
-    save("Lose", echo(mix(3.8, (0, 1.4, thump(1.6, 80, 28, 0.5)), (0.2, 0.5, dull(saw(73.4, 3.4) + saw(77.8, 3.4), (900, 150)) * np.minimum((3.4 - times(3.4)) / 1.5, 1))), 1.2), 0.85)
-
-
-def make_scene_sounds():
-    """For the films: the dropship, the landing and the robots waking up."""
-    seconds = 7.0
-    t = times(seconds)
-    near = np.interp(t, [0, 2.2, 4.6, 7], [0.05, 1, 0.8, 0])
-    turbine = dull(noise(seconds, 60, 1200), 900) * (0.75 + 0.25 * np.sin(2 * np.pi * 11 * t))
-    whine = sweep(seconds, [(0, 560), (2.2, 640), (4.6, 600), (7, 900)]) + 0.6 * sweep(seconds, [(0, 843), (2.2, 963), (4.6, 903), (7, 1350)])
-    save("Dropship", (turbine + 0.07 * whine + 0.7 * dull(saw(48, seconds), 220)) * near, 0.75)
-    save("Land", echo(mix(1.5, (0, 1.6, thump(1.3, 130, 32, 0.3)), (0, 0.8, noise(0.4, 300, 6000) * fade(0.4, 0.06)), (0.02, 0.4, sum(np.sin(2 * np.pi * pitch * times(1.2)) * np.exp(-times(1.2) / 0.2) for pitch in (310, 523, 811)))), 0.8), 0.95)
-    t = times(1.6)
-    save("PowerUp", echo(mix(2.0, (0, 0.5, sweep(1.6, [(0, 45), (0.9, 210), (1.6, 240)]) * np.minimum(t / 0.5, 1) * np.minimum((1.6 - t) / 0.3, 1)), (0, 0.3, dull(saw(55, 1.6), (150, 2500)) * np.minimum((1.6 - t) / 0.3, 1)),
-                              *((at, 0.6, noise(0.05, 1500, 8000) * fade(0.05, 0.008)) for at in (0.05, 0.12, 0.42, 0.5)), (1.0, 0.45, sweep(0.12, [(0, 1250), (0.12, 1250)]) * fade(0.12, 0.05)), (1.13, 0.45, sweep(0.2, [(0, 1680), (0.2, 1680)]) * fade(0.2, 0.07))), 0.5), 0.75)
-
-
-def make_music():
-    """16 bars at 120 a minute: a pulsing bass, kick and hats under slow minor chords."""
-    beat = 0.5
-    seconds = 64 * beat + 2.0
-    parts = []
-    roots = (73.4, 73.4, 58.3, 65.4)  # D, D, B flat, C
-    kick = thump(0.5, 150, 42, 0.12)
-    hat = noise(0.08, 6000, 14000) * fade(0.08, 0.018)
-    snare = mix(0.3, (0, 1, noise(0.25, 900, 7000) * fade(0.25, 0.05)), (0, 0.6, thump(0.2, 230, 150, 0.05)))
-    for bar in range(16):
-        start, root = bar * 4 * beat, roots[bar // 2 % 4]
-        for step in range(16):
-            note = saw(root * (2 if step % 8 == 6 else 1), 0.12, 3) * fade(0.12, 0.07)
-            parts.append((start + step * beat / 4, 0.34 if step % 4 else 0.5, dull(note, 500 + 45 * bar)))
-        if bar >= 2:
-            parts += [(start + at * beat, 0.9, kick) for at in range(4)]
-        if bar >= 4:
-            parts += [(start + (at + 0.5) * beat, 0.16, hat) for at in range(4)] + [(start + at * beat, 0.4, snare) for at in (1, 3)]
-        if bar % 2 == 0:
-            length = 8 * beat
-            swell = np.minimum(times(length) / 1.0, 1) * np.minimum((length - times(length)) / 0.8, 1)
-            for ratio in (2, 2.4 if root == 73.4 else 2.52, 3):
-                parts.append((start, 0.13, dull(saw(root * ratio, length), 700 + 60 * bar) * swell))
-    sound = mix(seconds, *parts)
-    body = sound[:int(64 * beat * RATE)].copy()
-    tail = sound[len(body):]
-    body[:len(tail)] += tail  # so the loop is exactly 16 bars long
-    save("Music", body, 0.55)
+def music():
+    """Low drums over a dark hum. The drums come and go, so that the loop is a minute long."""
+    drums = mix(72, *[(12 * turn, (0.35, 0.8, 1.0, 0.0, 0.7, 1.0)[turn], band(take("drums", fade_in=0, fade_out=0), 30, (400, 1200, 5000, 300, 900, 5000)[turn], 2)) for turn in range(6)])
+    hum = band(take("drone", 0, 76, fade_in=0, fade_out=0), 45, 3000, 2)
+    save("Music", loop(mix(76, (0, 0.55, drums), (72, 0.2, band(take("drums", 0, 4, fade_in=0, fade_out=0), 30, 400, 2)), (0, 1, hum)), 4), 0.09, mono=False)
 
 
 if __name__ == "__main__":
-    make_effects()
-    make_scene_sounds()
-    make_music()
-    print("Done:", OUT)
+    for make in (shots, handling, hits, bodies, places, endings, music):
+        make()

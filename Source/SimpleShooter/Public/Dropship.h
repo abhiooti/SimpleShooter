@@ -27,6 +27,7 @@ public:
 
 private:
 	FVector PlaceAt(float Seconds) const;
+	void BlowDust();
 
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Hull;
@@ -42,5 +43,6 @@ private:
 	FVector End = FVector::ZeroVector;
 	float Wait = 0.0f;
 	float Age = 0.0f;
+	float NextDust = 0.0f;
 	double Heading = 0.0;
 };

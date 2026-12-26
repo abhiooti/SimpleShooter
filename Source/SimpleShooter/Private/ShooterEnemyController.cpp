@@ -97,7 +97,7 @@ void AShooterEnemyController::Think()
 	{
 		// Nobody fights during a film.
 		StopMovement();
-		Enemy->GetWeapon()->StopFire();
+		Enemy->GetWeapon()->StopFire(true);
 		return;
 	}
 
@@ -143,6 +143,7 @@ void AShooterEnemyController::EnterMode(EnemyMode NewMode)
 	Mode = NewMode;
 	StopMovement();
 	Enemy->SetRunning(Mode != EnemyMode::Patrol);
+	Enemy->GetWeapon()->SetAlert(Mode == EnemyMode::Attack || Mode == EnemyMode::Search);
 
 	if (Mode == EnemyMode::Attack)
 	{
