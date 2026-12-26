@@ -4,7 +4,7 @@ A small third-person shooter in Unreal Engine 5 and C++. Move, aim, shoot, and s
 
 > **This is a rebuild.** I lost the source of my original Simple Shooter, so I rebuilt its core loop in December 2026 with help from Claude, an AI assistant. The code is new and is not the original project.
 
-**Status:** the rules tests pass and the core game has been built and played in Unreal Engine 5.8. The characters, animations and level have been imported and checked in the engine too. The film scenes and sounds are new and have not been checked in the engine yet.
+**Status:** the rules tests pass and the core game has been built and played in Unreal Engine 5.8. The characters, animations and level have been imported and checked in the engine too. The film scenes play there too, but the sounds have not been checked by ear.
 
 ## What is in it
 

@@ -36,7 +36,7 @@ def new_master(name):
     """Starts from an empty material every time, so changes to this script show up."""
     if assets.does_asset_exist(f"/Game/Materials/{name}"):
         assets.delete_asset(f"/Game/Materials/{name}")
-    return new_asset(name, "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
+    return new_asset(name, "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())[0]
 
 
 def make_masters():

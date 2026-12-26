@@ -225,13 +225,14 @@ void AShooterGameMode::PlayWin(AShooterCharacter& Player, const AActor* LastEnem
 
 	FCameraShot& LastKill = Shots.AddDefaulted_GetRef();
 	LastKill.Around = Cast<ACharacter>(LastEnemy);
-	LastKill.From = FVector(210.0, -240.0, 45.0);
+	LastKill.From = FVector(270.0, -310.0, 60.0);
 	LastKill.To = FVector(290.0, -120.0, 60.0);
-	LastKill.LookFrom = FVector(0.0, 0.0, 105.0);
+	LastKill.LookFrom = FVector(0.0, 0.0, 125.0);
 	LastKill.LookTo = FVector(-40.0, 0.0, 35.0);
 	LastKill.LensFrom = 28.0f;
 	LastKill.LensTo = 32.0f;
 	LastKill.Seconds = 2.6f;
+	LastKill.bAnySide = true;
 	LastKill.Speed = 0.4f;
 
 	FCameraShot& AllClear = Shots.AddDefaulted_GetRef();
@@ -243,6 +244,7 @@ void AShooterGameMode::PlayWin(AShooterCharacter& Player, const AActor* LastEnem
 	AllClear.LensFrom = 34.0f;
 	AllClear.LensTo = 42.0f;
 	AllClear.Seconds = 3.9f;
+	AllClear.bAnySide = true;
 	AllClear.bOrbit = true;
 	AllClear.Cues.Add({ 0.0f, [Soldier] { CharacterArt::PlayScene(*Soldier, TEXT("AllClear")); } });
 	AllClear.Cues.Add({ 1.6f, [this, Soldier]
@@ -257,11 +259,12 @@ void AShooterGameMode::PlayWin(AShooterCharacter& Player, const AActor* LastEnem
 	RideHome.Around = Soldier;
 	RideHome.From = FVector(430.0, -230.0, 28.0);
 	RideHome.To = FVector(520.0, -170.0, 34.0);
-	RideHome.LookFrom = FVector(-60.0, 0.0, 215.0);
-	RideHome.LookTo = FVector(-60.0, 0.0, 275.0);
+	RideHome.LookFrom = FVector(-60.0, -150.0, 215.0); // the soldier stands beside the words
+	RideHome.LookTo = FVector(-60.0, -190.0, 275.0);
 	RideHome.LensFrom = 22.0f;
 	RideHome.LensTo = 20.0f;
 	RideHome.Seconds = 8.0f;
+	RideHome.bAnySide = true;
 	RideHome.bHold = true;
 
 	Director->Play(MoveTemp(Shots));
@@ -281,6 +284,7 @@ void AShooterGameMode::PlayLoss(AShooterCharacter& Player)
 	Falling.LensFrom = 28.0f;
 	Falling.LensTo = 34.0f;
 	Falling.Seconds = 2.8f;
+	Falling.bAnySide = true;
 	Falling.Speed = 0.45f;
 
 	FCameraShot& Alone = Shots.AddDefaulted_GetRef(); // rises away from the body
@@ -292,6 +296,7 @@ void AShooterGameMode::PlayLoss(AShooterCharacter& Player)
 	Alone.LensFrom = 28.0f;
 	Alone.LensTo = 24.0f;
 	Alone.Seconds = 12.0f;
+	Alone.bAnySide = true;
 	Alone.bHold = true;
 
 	Director->Play(MoveTemp(Shots));

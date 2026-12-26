@@ -17,7 +17,23 @@ namespace
 	constexpr float BarShare = 0.115f;     // of the screen's height, each. Makes 16:9 about 2.35:1
 	constexpr float CameraRadius = 14.0f;
 	constexpr float FirstSkipSeconds = 0.8f;
+	constexpr double ViewWidth = 130.0;    // cm to each side of the target that should be in the picture
 	constexpr float FillIntensity = 2500.0f;
+
+	/** Where the camera is at this part of the shot, from 0 to 1, seen from the ground under its target. */
+	FVector PlaceAt(const FCameraShot& Shot, double Part)
+	{
+		FVector Place = FMath::Lerp(Shot.From, Shot.To, Part);
+		if (Shot.bOrbit)
+		{
+			// The same angle every moment, at a distance that changes evenly.
+			const double AngleFrom = FMath::Atan2(Shot.From.Y, Shot.From.X);
+			const double Angle = AngleFrom + FMath::FindDeltaAngleRadians(AngleFrom, FMath::Atan2(Shot.To.Y, Shot.To.X)) * Part;
+			const double Distance = FMath::Lerp(Shot.From.Size2D(), Shot.To.Size2D(), Part);
+			Place = FVector(FMath::Cos(Angle) * Distance, FMath::Sin(Angle) * Distance, Place.Z);
+		}
+		return Place;
+	}
 }
 
 ACinematicDirector::ACinematicDirector()
@@ -97,6 +113,16 @@ void ACinematicDirector::StartShot(int32 Index)
 	const FCameraShot& Shot = Shots[Current];
 	const ACharacter* Around = Shot.Around.Get();
 	ShotFrame = Around ? FTransform(FRotator(0.0, Around->GetActorRotation().Yaw, 0.0)) : FTransform::Identity;
+	if (Around && Shot.bAnySide)
+	{
+		ShotFrame.SetLocation(Around->GetActorLocation() - FVector(0.0, 0.0, Around->GetDefaultHalfHeight()));
+		FTransform Mirrored = ShotFrame;
+		Mirrored.SetScale3D(FVector(1.0, -1.0, 1.0));
+		if (CountBlockedViews(Shot, Mirrored) < CountBlockedViews(Shot, ShotFrame))
+		{
+			ShotFrame = Mirrored;
+		}
+	}
 	SetGameSpeed(Shot.Speed);
 	RunCues();
 	PlaceCamera();
@@ -173,6 +199,23 @@ void ACinematicDirector::Tick(float DeltaSeconds)
 	PlaceCamera();
 }
 
+int32 ACinematicDirector::CountBlockedViews(const FCameraShot& Shot, const FTransform& Frame) const
+{
+	int32 Blocked = 0;
+	for (const double Part : { 0.0, 0.5, 1.0 })
+	{
+		const FVector Place = Frame.TransformPosition(PlaceAt(Shot, Part));
+		const FVector Look = Frame.TransformPosition(FMath::Lerp(Shot.LookFrom, Shot.LookTo, Part));
+		const FVector Side = FVector::CrossProduct(FVector::UpVector, Look - Place).GetSafeNormal() * ViewWidth;
+		for (const double Offset : { -1.0, 0.0, 1.0 })
+		{
+			FHitResult Hit;
+			Blocked += GetWorld()->LineTraceSingleByObjectType(Hit, Look + Side * Offset, Place, FCollisionObjectQueryParams(ECC_WorldStatic)) ? 1 : 0;
+		}
+	}
+	return Blocked;
+}
+
 void ACinematicDirector::PlaceCamera()
 {
 	const FCameraShot& Shot = Shots[Current];
@@ -185,16 +228,7 @@ void ACinematicDirector::PlaceCamera()
 	const float Part = FMath::Clamp(ShotSeconds / Shot.Seconds, 0.0f, 1.0f);
 	const float Eased = FMath::InterpEaseInOut(0.0f, 1.0f, Part, 1.4f);
 	const FVector Look = ShotFrame.TransformPosition(FMath::Lerp(Shot.LookFrom, Shot.LookTo, Eased));
-	FVector Place = FMath::Lerp(Shot.From, Shot.To, Eased);
-	if (Shot.bOrbit)
-	{
-		// The same angle every moment, at a distance that changes evenly.
-		const double AngleFrom = FMath::Atan2(Shot.From.Y, Shot.From.X);
-		const double Angle = AngleFrom + FMath::FindDeltaAngleRadians(AngleFrom, FMath::Atan2(Shot.To.Y, Shot.To.X)) * Eased;
-		const double Distance = FMath::Lerp(Shot.From.Size2D(), Shot.To.Size2D(), static_cast<double>(Eased));
-		Place = FVector(FMath::Cos(Angle) * Distance, FMath::Sin(Angle) * Distance, Place.Z);
-	}
-	Place = ShotFrame.TransformPosition(Place);
+	FVector Place = ShotFrame.TransformPosition(PlaceAt(Shot, Eased));
 
 	// A shot around a fighter can happen anywhere, so stop in front of walls.
 	FHitResult Hit;
@@ -245,7 +279,7 @@ void ACinematicDirector::Draw(AHUD& Hud, float Width, float Height) const
 			DrawTitle(Hud, Shot.Title, FLinearColor(0.93f, 0.9f, 0.82f, Shown), Width * 0.5f + Drift, Y, Height * 0.075f);
 			const float Line = Width * 0.11f * Shown;
 			Hud.DrawRect(FLinearColor(0.7f, 0.06f, 0.05f, Shown), Width * 0.5f - Line, Y + Height * 0.052f, Line * 2.0f, FMath::Max(Height * 0.003f, 2.0f));
-			DrawTitle(Hud, Shot.Subtitle, FLinearColor(0.8f, 0.77f, 0.7f, Shown * 0.9f), Width * 0.5f - Drift, Y + Height * 0.085f, Height * 0.026f);
+			DrawTitle(Hud, Shot.Subtitle, FLinearColor(0.93f, 0.9f, 0.82f, Shown), Width * 0.5f - Drift, Y + Height * 0.085f, Height * 0.026f);
 		}
 	}
 
@@ -270,7 +304,7 @@ void ACinematicDirector::DrawTitle(AHUD& Hud, const FString& Words, const FLinea
 	const float Scale = Height / FMath::Max(High, 1.0f);
 	const float Left = X - Wide * Scale * 0.5f;
 	const float Top = Y - Height * 0.5f;
-	const float Shadow = FMath::Max(Height * 0.04f, 1.0f);
-	Hud.DrawText(Words, FLinearColor(0.0f, 0.0f, 0.0f, Color.A * 0.7f), Left + Shadow, Top + Shadow, Font, Scale);
+	const float Shadow = FMath::Max(Height * 0.04f, 2.0f); // small words need it most, against a bright sky
+	Hud.DrawText(Words, FLinearColor(0.0f, 0.0f, 0.0f, Color.A * 0.85f), Left + Shadow, Top + Shadow, Font, Scale);
 	Hud.DrawText(Words, Color, Left, Top, Font, Scale);
 }

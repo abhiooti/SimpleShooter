@@ -35,6 +35,7 @@ struct FCameraShot
 	FString Subtitle;
 	float Speed = 1.0f;      // of the game during this shot
 	bool bOrbit = false;     // swing around the target instead of moving in a straight line
+	bool bAnySide = false;   // may be mirrored left to right when something is in the way
 	bool bFadeIn = false;
 	bool bHold = false;      // stay on the last frame until the level restarts
 	TArray<FShotCue> Cues;   // in order of time
@@ -83,6 +84,7 @@ private:
 	void Finish();
 	void RunCues();
 	void PlaceCamera();
+	int32 CountBlockedViews(const FCameraShot& Shot, const FTransform& Frame) const;
 	void SetGameSpeed(float Speed);
 
 	UPROPERTY()
