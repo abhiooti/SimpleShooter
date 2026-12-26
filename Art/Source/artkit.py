@@ -11,7 +11,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Quaternion, Vector
 
-FPS = 30
+FPS = 60
 
 
 # ---------------------------------------------------------------- scene and materials
@@ -352,6 +352,15 @@ class Pose:
             self._follow("weapon")
         return self
 
+    def spun(self, degrees, up=0.0):
+        """Turns the whole body around and lifts it off the ground."""
+        spin = turned(z=degrees)
+        for bone in BONES:
+            if bone != "root":
+                self.turn[bone] = spin @ self.turn[bone]
+                self.place[bone] = spin @ self.place[bone] + Vector((0, 0, up))
+        return self
+
     def _follow(self, bone):
         parent = BONES[bone][0]
         self.place[bone] = self.place[parent] + self.turn[parent] @ (HEAD_OF[bone] - HEAD_OF[parent])
@@ -417,16 +426,32 @@ def smooth(value):
 
 
 def between(keys, time):
-    """Eases through [(time, value), ...]. Values are numbers or tuples."""
+    """
+    A smooth curve through [(time, value), ...]. Values are numbers or tuples.
+    It flows through the keys without stopping at each one, never overshoots, and starts and ends at rest.
+    """
     if time <= keys[0][0]:
         return keys[0][1]
-    for (t0, a), (t1, b) in zip(keys, keys[1:]):
-        if time <= t1:
-            mix = smooth((time - t0) / (t1 - t0))
-            if isinstance(a, (tuple, list)):
-                return tuple(x + (y - x) * mix for x, y in zip(a, b))
-            return a + (b - a) * mix
-    return keys[-1][1]
+    if time >= keys[-1][0]:
+        return keys[-1][1]
+    if isinstance(keys[0][1], (tuple, list)):
+        return tuple(between([(at, value[part]) for at, value in keys], time) for part in range(len(keys[0][1])))
+
+    index = next(index for index in range(len(keys) - 1) if time <= keys[index + 1][0])
+
+    def slope(key):
+        if key in (0, len(keys) - 1):
+            return 0.0
+        before = (keys[key][1] - keys[key - 1][1]) / (keys[key][0] - keys[key - 1][0])
+        after = (keys[key + 1][1] - keys[key][1]) / (keys[key + 1][0] - keys[key][0])
+        return 0.0 if before * after <= 0 else 2 * before * after / (before + after)
+
+    (t0, a), (t1, b) = keys[index], keys[index + 1]
+    span = t1 - t0
+    part = (time - t0) / span
+    square, cube = part * part, part * part * part
+    return ((2 * cube - 3 * square + 1) * a + (cube - 2 * square + part) * span * slope(index)
+            + (3 * square - 2 * cube) * b + (cube - square) * span * slope(index + 1))
 
 
 def stepping_feet(phase, direction, stride, lift=16, width=10, stance=0.38, height=9):

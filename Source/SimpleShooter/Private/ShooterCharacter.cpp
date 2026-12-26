@@ -140,7 +140,7 @@ void AShooterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 	UEnhancedInputComponent* Input = CastChecked<UEnhancedInputComponent>(PlayerInputComponent);
 	Input->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AShooterCharacter::Move);
 	Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &AShooterCharacter::Look);
-	Input->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
+	Input->BindAction(JumpAction, ETriggerEvent::Started, this, &AShooterCharacter::StartJump);
 	Input->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 	Input->BindAction(SprintAction, ETriggerEvent::Started, this, &AShooterCharacter::StartSprint);
 	Input->BindAction(SprintAction, ETriggerEvent::Completed, this, &AShooterCharacter::StopSprint);
@@ -186,6 +186,33 @@ void AShooterCharacter::StopAim()
 	UpdateMoveSpeed();
 }
 
+bool AShooterCharacter::SkippedFilm() const
+{
+	const AShooterGameMode* GameMode = GetWorld()->GetAuthGameMode<AShooterGameMode>();
+	if (!GameMode || !GameMode->IsFilmPlaying())
+	{
+		return false;
+	}
+	GameMode->SkipFilm();
+	return true;
+}
+
+void AShooterCharacter::StartJump()
+{
+	if (!SkippedFilm())
+	{
+		Jump();
+	}
+}
+
+void AShooterCharacter::DropControls()
+{
+	Weapon->StopFire();
+	StopAim();
+	StopSprint();
+	StopJumping();
+}
+
 void AShooterCharacter::StartSprint()
 {
 	bSprinting = true;
@@ -206,7 +233,7 @@ void AShooterCharacter::UpdateMoveSpeed()
 
 void AShooterCharacter::StartFire()
 {
-	if (Health->IsAlive())
+	if (!SkippedFilm() && Health->IsAlive())
 	{
 		Weapon->StartFire();
 	}
@@ -219,7 +246,7 @@ void AShooterCharacter::StopFire()
 
 void AShooterCharacter::ReloadWeapon()
 {
-	if (Health->IsAlive())
+	if (!SkippedFilm() && Health->IsAlive())
 	{
 		Weapon->Reload();
 	}
@@ -235,8 +262,6 @@ void AShooterCharacter::RestartMatch()
 
 void AShooterCharacter::HandleDeath(AActor* Victim, AController* Killer)
 {
-	Weapon->StopFire();
-	StopAim();
-	StopJumping();
+	DropControls();
 	GetCharacterMovement()->DisableMovement();
 }

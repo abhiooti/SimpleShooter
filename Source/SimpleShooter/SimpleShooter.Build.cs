@@ -15,7 +15,8 @@ public class SimpleShooter : ModuleRules
 			"EnhancedInput",
 			"AIModule",
 			"NavigationSystem",
-			"GameplayTasks"
+			"GameplayTasks",
+			"CinematicCamera"
 		});
 	}
 }

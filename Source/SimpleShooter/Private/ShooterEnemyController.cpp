@@ -1,6 +1,7 @@
 #include "ShooterEnemyController.h"
 #include "HealthComponent.h"
 #include "ShooterEnemy.h"
+#include "ShooterGameMode.h"
 #include "WeaponComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -88,6 +89,15 @@ void AShooterEnemyController::Think()
 {
 	if (!Enemy.IsValid())
 	{
+		return;
+	}
+
+	const AShooterGameMode* GameMode = GetWorld()->GetAuthGameMode<AShooterGameMode>();
+	if (GameMode && GameMode->IsFilmPlaying())
+	{
+		// Nobody fights during a film.
+		StopMovement();
+		Enemy->GetWeapon()->StopFire();
 		return;
 	}
 

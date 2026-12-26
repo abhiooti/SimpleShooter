@@ -1,4 +1,5 @@
 #include "ShooterHUD.h"
+#include "CinematicDirector.h"
 #include "HealthComponent.h"
 #include "ShooterCharacter.h"
 #include "ShooterGameMode.h"
@@ -19,18 +20,25 @@ void AShooterHUD::DrawHUD()
 		return;
 	}
 
+	if (const ACinematicDirector* Director = GameMode->GetDirector())
+	{
+		Director->Draw(*this, Canvas->ClipX, Canvas->ClipY);
+		if (Director->IsHolding())
+		{
+			DrawEndScreen(*GameMode, *Director);
+		}
+		if (Director->IsPlaying())
+		{
+			return; // nothing else belongs in a film
+		}
+		DrawWaveTitle(*GameMode, *Director);
+	}
+
 	// AddUnique makes this safe to repeat, and it keeps working if the player gets a new pawn.
 	Player->GetWeapon()->OnHitTarget.AddUniqueDynamic(this, &AShooterHUD::HandleHitTarget);
 
 	DrawStatus(*Player, *GameMode);
-	if (GameMode->GetMatchState() == EShooterMatchState::Playing)
-	{
-		DrawCrosshair(*Player);
-	}
-	else
-	{
-		DrawEndScreen(*GameMode);
-	}
+	DrawCrosshair(*Player);
 }
 
 void AShooterHUD::DrawCrosshair(const AShooterCharacter& Player)
@@ -81,19 +89,34 @@ void AShooterHUD::DrawStatus(const AShooterCharacter& Player, const AShooterGame
 	DrawText(Match, FLinearColor::White, Margin, Margin, nullptr, 1.4f);
 }
 
-void AShooterHUD::DrawEndScreen(const AShooterGameMode& GameMode)
+void AShooterHUD::DrawEndScreen(const AShooterGameMode& GameMode, const ACinematicDirector& Director)
 {
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	EndTime = EndTime == 0.0 ? Now : EndTime;
+	const float Shown = FMath::Clamp(static_cast<float>(Now - EndTime - 0.8) / 0.7f, 0.0f, 1.0f);
 	const bool bWon = GameMode.GetMatchState() == EShooterMatchState::Won;
-	DrawCentered(bWon ? TEXT("You survived") : TEXT("You died"), bWon ? FLinearColor::Green : FLinearColor::Red, Canvas->ClipY * 0.4f, 3.0f);
-	DrawCentered(TEXT("Press Enter to play again"), FLinearColor::White, Canvas->ClipY * 0.5f, 1.5f);
+	const float Middle = Canvas->ClipX * 0.5f;
+	const float Height = Canvas->ClipY;
+	const FLinearColor Tint = bWon ? FLinearColor(0.3f, 0.85f, 1.0f, Shown) : FLinearColor(1.0f, 0.12f, 0.08f, Shown);
+	Director.DrawTitle(*this, bWon ? TEXT("YOU SURVIVED") : TEXT("YOU DIED"), Tint, Middle, Height * 0.68f, Height * (0.12f - 0.02f * Shown));
+	Director.DrawTitle(*this, FString::Printf(TEXT("Wave %d    Score %d"), GameMode.GetWave(), GameMode.GetScore()), FLinearColor(1.0f, 1.0f, 1.0f, Shown), Middle, Height * 0.765f, Height * 0.032f);
+	Director.DrawTitle(*this, TEXT("Press Enter to play again"), FLinearColor(1.0f, 1.0f, 1.0f, Shown * 0.8f), Middle, Height * 0.82f, Height * 0.026f);
 }
 
-void AShooterHUD::DrawCentered(const FString& Text, const FLinearColor& Color, float Y, float Scale)
+void AShooterHUD::DrawWaveTitle(const AShooterGameMode& GameMode, const ACinematicDirector& Director)
 {
-	float Width = 0.0f;
-	float Height = 0.0f;
-	GetTextSize(Text, Width, Height, nullptr, Scale);
-	DrawText(Text, Color, (Canvas->ClipX - Width) * 0.5f, Y, nullptr, Scale);
+	const float Age = static_cast<float>(GetWorld()->GetTimeSeconds() - GameMode.GetWaveStartTime());
+	const float Shown = FMath::Clamp(Age / 0.2f, 0.0f, 1.0f) * FMath::Clamp((2.6f - Age) / 0.5f, 0.0f, 1.0f);
+	if (GameMode.GetWave() == 0 || Shown <= 0.0f)
+	{
+		return;
+	}
+	const float Middle = Canvas->ClipX * 0.5f;
+	const float Height = Canvas->ClipY;
+	const float Settle = 1.0f + 0.5f * FMath::Exp(-Age * 9.0f); // slams in large
+	Director.DrawTitle(*this, FString::Printf(TEXT("WAVE %d"), GameMode.GetWave()), FLinearColor(1.0f, 0.35f, 0.15f, Shown), Middle, Height * 0.22f, Height * 0.09f * Settle);
+	const float Line = Canvas->ClipX * 0.09f * Shown;
+	DrawRect(FLinearColor(1.0f, 0.35f, 0.15f, Shown), Middle - Line, Height * 0.275f, Line * 2.0f, FMath::Max(Height * 0.003f, 2.0f));
 }
 
 void AShooterHUD::HandleHitTarget(bool bKilled)

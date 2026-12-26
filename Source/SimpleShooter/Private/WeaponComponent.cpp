@@ -1,4 +1,5 @@
 #include "WeaponComponent.h"
+#include "GameSounds.h"
 #include "HealthComponent.h"
 #include "ShotEffect.h"
 #include "CollisionQueryParams.h"
@@ -46,6 +47,7 @@ void UWeaponComponent::Reload()
 		return;
 	}
 	GetWorld()->GetTimerManager().SetTimer(ReloadTimer, this, &UWeaponComponent::FinishReload, ReloadSeconds, false);
+	GameSounds::PlayAt(this, TEXT("Reload"), GetComponentLocation(), 0.7f);
 }
 
 void UWeaponComponent::FinishReload()
@@ -98,6 +100,8 @@ void UWeaponComponent::FireShot()
 	const double ShotLength = bHit ? Hit.Distance : Range;
 	const FVector BarrelTip = Muzzle + ShotDirection * FMath::Min<double>(BarrelLength, ShotLength);
 	AShotEffect::Spawn(*GetWorld(), BarrelTip, Muzzle + ShotDirection * ShotLength, bHit);
+	static const TCHAR* ShotSounds[] = { TEXT("Shot_1"), TEXT("Shot_2"), TEXT("Shot_3") };
+	GameSounds::PlayAt(this, ShotSounds[ShotsFired % UE_ARRAY_COUNT(ShotSounds)], BarrelTip, 0.6f);
 
 	if (bHit)
 	{
@@ -142,5 +146,6 @@ void UWeaponComponent::DamageTarget(const FHitResult& Hit, const FVector& ShotDi
 
 	const float Damage = ShooterRules::DamageAtDistance(BaseDamage, MinDamage, FalloffStart, FalloffEnd, Hit.Distance);
 	UGameplayStatics::ApplyPointDamage(Target, Damage, ShotDirection, Hit, Shooter.GetController(), &Shooter, UDamageType::StaticClass());
+	GameSounds::PlayAt(this, TEXT("Impact"), Hit.ImpactPoint, 0.8f);
 	OnHitTarget.Broadcast(!TargetHealth->IsAlive());
 }

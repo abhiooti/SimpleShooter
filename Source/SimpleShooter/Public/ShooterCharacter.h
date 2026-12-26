@@ -28,6 +28,9 @@ public:
 	UHealthComponent* GetHealth() const { return Health; }
 	UWeaponComponent* GetWeapon() const { return Weapon; }
 
+	/** Lets go of the trigger and the sights when a film starts. */
+	void DropControls();
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -82,6 +85,10 @@ private:
 	void StopFire();
 	void ReloadWeapon();
 	void RestartMatch();
+	void StartJump();
+
+	/** For any key that would act. Skips the film if one is playing, and then the key does nothing else. */
+	bool SkippedFilm() const;
 
 	UFUNCTION()
 	void HandleDeath(AActor* Victim, AController* Killer);

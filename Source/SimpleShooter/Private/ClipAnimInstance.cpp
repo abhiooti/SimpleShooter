@@ -2,6 +2,7 @@
 #include "Animation/AnimNodeBase.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimationPoseData.h"
+#include "Components/SkeletalMeshComponent.h"
 
 namespace
 {
@@ -17,7 +18,7 @@ namespace
 	}
 }
 
-void FClipTrack::Play(const UAnimSequence* Clip, float Rate, bool bLoop, float FadeSeconds, bool bRestart)
+void FClipTrack::Play(const UAnimSequence* Clip, float Rate, bool bLoop, float FadeSeconds, bool bRestart, double StartTime)
 {
 	if (!Clip)
 	{
@@ -33,6 +34,7 @@ void FClipTrack::Play(const UAnimSequence* Clip, float Rate, bool bLoop, float F
 	New.Clip = Clip;
 	New.Rate = Rate;
 	New.bLoop = bLoop;
+	New.Time = StartTime;
 	New.FadeSeconds = FadeSeconds;
 	New.Weight = Clips.IsEmpty() || FadeSeconds <= 0.0f ? 1.0f : 0.0f;
 	if (bLoop && !Clips.IsEmpty() && Clips.Last().bLoop)
@@ -73,7 +75,10 @@ void UClipAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	Super::NativeUpdateAnimation(DeltaSeconds);
 
 	bUpperWanted = false;
-	ChooseClips(DeltaSeconds);
+	if (!bInScene)
+	{
+		ChooseClips(DeltaSeconds);
+	}
 
 	State.Body.Advance(DeltaSeconds);
 	State.Upper.Advance(DeltaSeconds);
@@ -84,6 +89,33 @@ void UClipAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	}
 
 	GetProxyOnGameThread<FClipAnimProxy>().State = State;
+}
+
+void UClipAnimInstance::PlayScene(const TCHAR* Name, bool bLoop, float FadeSeconds, double StartTime)
+{
+	const UAnimSequence* Clip = LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("/Game/Animations/A_%s.A_%s"), Name, Name));
+	if (!Clip)
+	{
+		return; // the art has not been imported yet
+	}
+	SceneClips.AddUnique(Clip);
+	SetAimPitch(0.0f);
+	State.Body.Play(Clip, 1.0f, bLoop, FadeSeconds, true, StartTime);
+	bInScene = true;
+	// Some clips leave the ground, and what is outside the bounds may not be drawn.
+	GetSkelMeshComponent()->SetBoundsScale(8.0f);
+	// Pose now, or a cut to this character would show its old pose for one frame.
+	GetSkelMeshComponent()->TickAnimation(0.0f, false);
+	GetSkelMeshComponent()->RefreshBoneTransforms();
+}
+
+void UClipAnimInstance::StopScene()
+{
+	if (bInScene)
+	{
+		bInScene = false;
+		GetSkelMeshComponent()->SetBoundsScale(1.0f);
+	}
 }
 
 void UClipAnimInstance::PlayBody(const UAnimSequence* Clip, float Rate, bool bLoop, float FadeSeconds, bool bRestart)
@@ -137,7 +169,7 @@ bool FClipAnimProxy::Evaluate(FPoseContext& Output)
 	EvaluateTrack(State.Body, Output);
 
 	const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
-	const FReferenceSkeleton& Skeleton = Bones.GetReferenceSkeleton();
+	const FReferenceSkeleton& RefSkeleton = Bones.GetReferenceSkeleton();
 	const bool bUseUpper = State.UpperWeight > 0.0f && !State.Upper.Clips.IsEmpty();
 	FPoseContext Upper(this);
 	if (bUseUpper)
@@ -151,7 +183,7 @@ bool FClipAnimProxy::Evaluate(FPoseContext& Output)
 	for (const FCompactPoseBoneIndex Bone : Output.Pose.ForEachBoneIndex())
 	{
 		const FCompactPoseBoneIndex Parent = Output.Pose.GetParentBoneIndex(Bone);
-		const bool bIsSpine = Skeleton.GetBoneName(Bones.MakeMeshPoseIndex(Bone).GetInt()) == SpineBone;
+		const bool bIsSpine = RefSkeleton.GetBoneName(Bones.MakeMeshPoseIndex(Bone).GetInt()) == SpineBone;
 		IsUpper[Bone.GetInt()] = bIsSpine || (Parent.IsValid() && IsUpper[Parent.GetInt()]);
 
 		if (bUseUpper && IsUpper[Bone.GetInt()])

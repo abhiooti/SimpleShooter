@@ -23,7 +23,7 @@ struct FClipTrack
 {
 	TArray<FPlayingClip, TInlineAllocator<4>> Clips;
 
-	void Play(const UAnimSequence* Clip, float Rate, bool bLoop, float FadeSeconds, bool bRestart);
+	void Play(const UAnimSequence* Clip, float Rate, bool bLoop, float FadeSeconds, bool bRestart, double StartTime = 0.0);
 	void Advance(float DeltaSeconds);
 	const UAnimSequence* GetCurrent() const { return Clips.IsEmpty() ? nullptr : Clips.Last().Clip; }
 };
@@ -60,6 +60,12 @@ class SIMPLESHOOTER_API UClipAnimInstance : public UAnimInstance
 {
 	GENERATED_BODY()
 
+public:
+	/** Acts out a clip for a film, whatever the character is doing, until StopScene. The last pose is held unless it loops. */
+	void PlayScene(const TCHAR* Name, bool bLoop = false, float FadeSeconds = 0.0f, double StartTime = 0.0);
+	void StopScene();
+	bool IsInScene() const { return bInScene; }
+
 protected:
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override { return new FClipAnimProxy(this); }
@@ -79,6 +85,11 @@ protected:
 	static int32 DirectionIndex(const FVector& Velocity, const FRotator& Facing); // 0 forward, 1 back, 2 left, 3 right
 
 private:
+	/** Kept here so that they stay loaded while they fade out. */
+	UPROPERTY()
+	TArray<TObjectPtr<const UAnimSequence>> SceneClips;
+
 	FClipAnimState State;
 	bool bUpperWanted = false;
+	bool bInScene = false;
 };

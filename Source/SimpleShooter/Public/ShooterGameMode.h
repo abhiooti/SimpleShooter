@@ -4,8 +4,11 @@
 #include "GameFramework/GameModeBase.h"
 #include "ShooterGameMode.generated.h"
 
+class ACinematicDirector;
 class APawn;
+class AShooterCharacter;
 class AShooterEnemy;
+class USoundBase;
 
 UENUM(BlueprintType)
 enum class EShooterMatchState : uint8
@@ -29,6 +32,14 @@ public:
 	int32 GetEnemiesLeft() const { return EnemiesLeft; }
 	EShooterMatchState GetMatchState() const { return State; }
 
+	/** When the last wave began, for its title. */
+	double GetWaveStartTime() const { return WaveStartTime; }
+
+	const ACinematicDirector* GetDirector() const { return Director.Get(); }
+	bool IsFilmPlaying() const;
+	void SkipFilm() const;
+
+	/** Play again if the match is over. During a film before that, skip it. */
 	void RestartIfMatchOver();
 
 protected:
@@ -50,15 +61,29 @@ protected:
 	float MaxSpawnDistance = 3000.0f;
 
 private:
+	void BeginMatch();
+	void PlayIntro(AShooterCharacter& Player);
+	void EndIntro();
+	void PlayWin(AShooterCharacter& Player, const AActor* LastEnemy);
+	void PlayLoss(AShooterCharacter& Player);
+
 	void StartNextWave();
 	bool FindSpawnPoint(const APawn& Player, FVector& OutLocation) const;
-	bool SpawnEnemy(const FVector& Location);
+	AShooterEnemy* SpawnEnemy(const FVector& Location, double Yaw);
 
 	UFUNCTION()
 	void HandleEnemyDied(AActor* Victim, AController* Killer);
 
 	UFUNCTION()
 	void HandlePlayerDied(AActor* Victim, AController* Killer);
+
+	/** Held here so that no sound is unloaded during a match. */
+	UPROPERTY()
+	TArray<TObjectPtr<USoundBase>> Sounds;
+
+	TWeakObjectPtr<ACinematicDirector> Director;
+	TArray<TWeakObjectPtr<AShooterEnemy>> IntroEnemies;
+	double WaveStartTime = -100.0;
 
 	FTimerHandle WaveTimer;
 	int32 Wave = 0;

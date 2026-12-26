@@ -5,6 +5,7 @@
 #include "ShooterEnemy.generated.h"
 
 class UHealthComponent;
+class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
 class UWeaponComponent;
 
@@ -21,6 +22,15 @@ public:
 	UWeaponComponent* GetWeapon() const { return Weapon; }
 
 	void SetRunning(bool bRunning);
+
+	/** Switched off for the intro: slumped over, with dark eyes. PowerUp takes about three seconds. */
+	void PowerDown();
+	void PowerUp();
+
+	/** Straight to fighting, if the intro was skipped. */
+	void Wake();
+
+	virtual void Tick(float DeltaSeconds) override;
 
 protected:
 	virtual void BeginPlay() override;
@@ -42,6 +52,13 @@ protected:
 	float RunSpeed = 450.0f;
 
 private:
+	void SetEyes(float Glow);
+
 	UFUNCTION()
 	void HandleDeath(AActor* Victim, AController* Killer);
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> Eyes;
+
+	float BootSeconds = 0.0f;
 };

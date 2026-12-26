@@ -18,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import characters  # noqa: E402
+import scenes  # noqa: E402,F401  (adds its clips to the characters)
 import world  # noqa: E402
 from artkit import Materials, attach, export_fbx, make_skeleton, new_scene, record  # noqa: E402
 

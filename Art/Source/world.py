@@ -161,7 +161,34 @@ def tower(m):
     return s
 
 
-PROPS = [floor_tile, floor_mark, wall, pillar, barrier, crate, container, barrel, lamp, generator, tower]
+def dropship(m):
+    """Seen in the films only. The nose points along -Y, and the middle of the hold is at the origin."""
+    s = Shape("SM_Dropship", m)
+    body = [((0, -430, -14), 34, 26), ((0, -380, -4), 82, 60), ((0, -290, 14), 122, 92), ((0, -120, 24), 150, 112), ((0, 160, 26), 150, 114), ((0, 330, 40), 118, 88), ((0, 470, 64), 66, 46)]
+    s.tube("ArmourWhite", body, square=3.4, segments=32)
+    s.tube("GlowCyan", [((0, -392, 22), 56, 30), ((0, -330, 44), 84, 40), ((0, -262, 66), 82, 38)], square=3.0, segments=24)      # cockpit glass
+    s.box("ArmourBlue", (250, 330, 18), (0, 30, 136), top=(0.8, 0.85), bevel=6)
+    s.box("Gunmetal", (210, 420, 40), (0, 10, -84), top=(1.15, 1.05), bevel=8)
+    s.box("GlowWarm", (120, 200, 6), (0, 30, -106), bevel=2)                                                                       # open hatch
+    for side in (-1, 1):
+        s.box("ArmourBlue", (6, 250, 46), (side * 150, 20, 34), bevel=2)
+        s.box("GlowCyan", (5, 170, 7), (side * 154, 20, 34), bevel=1)
+        s.rod("Gunmetal", (side * 80, 20, 104), (side * 300, 20, 118), 26, segments=12)
+        for y in (-180, 250):                                                                                                    # four engines
+            reach = 300 if y < 0 else 270
+            s.box("ArmourWhite", (150, 90, 24), (side * (reach - 110), y, 92), turn=(0, side * -8, 0), top=(0.95, 0.8), bevel=6)
+            s.rod("ArmourWhite", (side * reach, y, 40), (side * reach, y, 150), 70, end_radius=58, segments=28)
+            s.ring("Gunmetal", 70, 9, (side * reach, y, 40), segments=32)
+            s.ring("ArmourBlue", 62, 7, (side * reach, y, 148), segments=32)
+            s.rod("GlowCyan", (side * reach, y, 34), (side * reach, y, 40), 52, segments=28)
+        s.box("ArmourWhite", (12, 130, 150), (side * 74, 420, 150), turn=(-24, side * 14, 0), top=(1, 0.55), bevel=4)              # tail fins
+        s.box("GlowRed", (14, 10, 30), (side * 92, 468, 206), turn=(-24, side * 14, 0), bevel=2)
+        s.rod("Gunmetal", (side * 60, -400, -40), (side * 60, -500, -46), 7, segments=12)
+        s.box("HazardYellow", (4, 60, 14), (side * 118, -250, -20), bevel=1)
+    return s
+
+
+PROPS = [floor_tile, floor_mark, wall, pillar, barrier, crate, container, barrel, lamp, generator, tower, dropship]
 
 
 def layout():
@@ -215,6 +242,6 @@ def layout():
     return pieces, lights
 
 
-SUN = {"pitch": -28, "yaw": 40, "color": (1.0, 0.72, 0.5), "lux": 4.0, "sky": (0.16, 0.2, 0.32), "sky_light": 1.2, "fog": (0.2, 0.25, 0.38), "fog_density": 0.012}
+SUN = {"pitch": -16, "yaw": 40, "color": (1.0, 0.5, 0.26), "lux": 4.0, "sky": (0.09, 0.12, 0.28), "sky_light": 1.2, "fog": (0.4, 0.24, 0.21), "fog_density": 0.012}
 START = (0, -350)
 NAV_SIZE = (4400, 4400)

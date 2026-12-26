@@ -1,0 +1,80 @@
+#include "Dropship.h"
+#include "GameSounds.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+
+ADropship::ADropship()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+
+	Hull = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Hull"));
+	Hull->SetupAttachment(RootComponent);
+	Hull->SetRelativeRotation(FRotator(0.0, -90.0, 0.0)); // the nose is modelled along +Y
+	Hull->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Hull->SetCanEverAffectNavigation(false);
+
+	Beam = CreateDefaultSubobject<USpotLightComponent>(TEXT("Beam"));
+	Beam->SetupAttachment(RootComponent);
+	Beam->SetRelativeLocationAndRotation(FVector(0.0, 0.0, -120.0), FRotator(-90.0, 0.0, 0.0));
+	Beam->SetLightColor(FLinearColor(1.0f, 0.85f, 0.65f));
+	Beam->SetIntensity(90000.0f);
+	Beam->SetAttenuationRadius(1800.0f);
+	Beam->SetInnerConeAngle(8.0f);
+	Beam->SetOuterConeAngle(22.0f);
+	Beam->SetVolumetricScatteringIntensity(4.0f);
+
+	Engines = CreateDefaultSubobject<UPointLightComponent>(TEXT("Engines"));
+	Engines->SetupAttachment(RootComponent);
+	Engines->SetRelativeLocation(FVector(0.0, 0.0, -160.0));
+	Engines->SetLightColor(FLinearColor(0.25f, 0.75f, 1.0f));
+	Engines->SetIntensity(30000.0f);
+	Engines->SetAttenuationRadius(1200.0f);
+	Engines->SetCastShadows(false);
+}
+
+ADropship* ADropship::Spawn(UWorld& World, const FVector& From, const FVector& Hover, const FVector& To, float HoverSeconds)
+{
+	ADropship* Ship = World.SpawnActor<ADropship>(From, (Hover - From).GetSafeNormal2D().Rotation());
+	if (Ship)
+	{
+		Ship->Hull->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Props/SM_Dropship.SM_Dropship")));
+		Ship->Start = From;
+		Ship->Middle = Hover;
+		Ship->End = To;
+		Ship->Wait = HoverSeconds;
+		Ship->Heading = Ship->GetActorRotation().Yaw;
+		GameSounds::Play(Ship, TEXT("Dropship"), 0.9f);
+	}
+	return Ship;
+}
+
+FVector ADropship::PlaceAt(float Seconds) const
+{
+	const float In = FMath::Clamp(Seconds / ArriveSeconds, 0.0f, 1.0f);
+	const float Out = Wait > 0.0f ? FMath::Clamp((Seconds - ArriveSeconds - Wait) / LeaveSeconds, 0.0f, 1.0f) : 0.0f;
+	const FVector Sway(12.0 * FMath::Sin(Seconds * 1.3), 9.0 * FMath::Cos(Seconds * 1.7), 14.0 * FMath::Sin(Seconds * 2.1));
+	return FMath::Lerp(Start, Middle, FMath::InterpEaseOut(0.0f, 1.0f, In, 2.4f)) + (End - Middle) * FMath::Cube(Out) + Sway;
+}
+
+void ADropship::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	Age += DeltaSeconds;
+	if (Wait > 0.0f && Age > ArriveSeconds + Wait + LeaveSeconds)
+	{
+		Destroy();
+		return;
+	}
+
+	// It leans against its own braking and into its own acceleration, like a helicopter.
+	constexpr float Step = 0.1f;
+	const FVector Push = (PlaceAt(Age + Step) - 2.0 * PlaceAt(Age) + PlaceAt(FMath::Max(Age - Step, 0.0f))) / (Step * Step);
+	const FVector Lean = FRotator(0.0, Heading, 0.0).UnrotateVector(Push);
+	const FRotator Wanted(FMath::Clamp(-Lean.X * 0.012, -18.0, 18.0), Heading, FMath::Clamp(Lean.Y * 0.012, -18.0, 18.0));
+	SetActorLocationAndRotation(PlaceAt(Age), FMath::RInterpTo(GetActorRotation(), Wanted, DeltaSeconds, 3.0f));
+}

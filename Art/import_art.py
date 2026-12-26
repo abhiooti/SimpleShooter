@@ -32,66 +32,73 @@ def new_asset(name, folder, asset_class, factory):
     return tools.create_asset(name, folder, asset_class, factory), True
 
 
+def new_master(name):
+    """Starts from an empty material every time, so changes to this script show up."""
+    if assets.does_asset_exist(f"/Game/Materials/{name}"):
+        assets.delete_asset(f"/Game/Materials/{name}")
+    return new_asset(name, "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
+
+
 def make_masters():
     """M_Surface: one colour with uneven wear and an optional glow. M_Sky: a gradient from the horizon up."""
-    surface, is_new = new_asset("M_Surface", "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
-    if is_new:
-        surface.set_editor_property("used_with_skeletal_mesh", True)
-        make = lambda kind, x, y: materials.create_material_expression(surface, kind, x, y)
+    surface = new_master("M_Surface")
+    surface.set_editor_property("used_with_skeletal_mesh", True)
+    surface.set_editor_property("used_with_instanced_static_meshes", True)
+    make = lambda kind, x, y: materials.create_material_expression(surface, kind, x, y)
 
-        def number(name, value, y):
-            node = make(unreal.MaterialExpressionScalarParameter, -900, y)
-            node.set_editor_property("parameter_name", name)
-            node.set_editor_property("default_value", value)
-            return node
+    def number(name, value, y):
+        node = make(unreal.MaterialExpressionScalarParameter, -900, y)
+        node.set_editor_property("parameter_name", name)
+        node.set_editor_property("default_value", value)
+        return node
 
-        tint = make(unreal.MaterialExpressionVectorParameter, -900, -300)
-        tint.set_editor_property("parameter_name", "Color")
-        noise = make(unreal.MaterialExpressionNoise, -900, -100)
-        noise.set_editor_property("scale", 0.02)
-        noise.set_editor_property("levels", 3)
-        noise.set_editor_property("output_min", -1.0)
-        noise.set_editor_property("output_max", 1.0)
-        wear, one = number("Wear", 0.25, 100), make(unreal.MaterialExpressionConstant, -700, 200)
-        one.set_editor_property("r", 1.0)
-        amount, base, light = (make(unreal.MaterialExpressionMultiply, x, y) for x, y in ((-700, 0), (-350, -200), (-350, 400)))
-        shade = make(unreal.MaterialExpressionAdd, -520, 50)
-        link = materials.connect_material_expressions
-        link(noise, "", amount, "A"), link(wear, "", amount, "B")
-        link(amount, "", shade, "A"), link(one, "", shade, "B")
-        link(tint, "", base, "A"), link(shade, "", base, "B")
-        link(tint, "", light, "A"), link(number("Glow", 0.0, 500), "", light, "B")
-        output = materials.connect_material_property
-        output(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
-        output(light, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-        output(number("Metallic", 0.0, 250), "", unreal.MaterialProperty.MP_METALLIC)
-        output(number("Roughness", 0.6, 330), "", unreal.MaterialProperty.MP_ROUGHNESS)
-        materials.recompile_material(surface)
+    tint = make(unreal.MaterialExpressionVectorParameter, -900, -300)
+    tint.set_editor_property("parameter_name", "Color")
+    noise = make(unreal.MaterialExpressionNoise, -900, -100)
+    noise.set_editor_property("scale", 0.02)
+    noise.set_editor_property("levels", 3)
+    noise.set_editor_property("turbulence", False)
+    noise.set_editor_property("output_min", -1.0)
+    noise.set_editor_property("output_max", 1.0)
+    wear, one = number("Wear", 0.25, 100), make(unreal.MaterialExpressionConstant, -700, 200)
+    one.set_editor_property("r", 1.0)
+    amount, base, light = (make(unreal.MaterialExpressionMultiply, x, y) for x, y in ((-700, 0), (-350, -200), (-350, 400)))
+    shade = make(unreal.MaterialExpressionAdd, -520, 50)
+    link = materials.connect_material_expressions
+    link(noise, "", amount, "A"), link(wear, "", amount, "B")
+    link(amount, "", shade, "A"), link(one, "", shade, "B")
+    link(tint, "", base, "A"), link(shade, "", base, "B")
+    link(tint, "", light, "A"), link(number("Glow", 0.0, 500), "", light, "B")
+    output = materials.connect_material_property
+    output(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    output(light, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    output(number("Metallic", 0.0, 250), "", unreal.MaterialProperty.MP_METALLIC)
+    output(number("Roughness", 0.6, 330), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    materials.recompile_material(surface)
 
-    sky, is_new = new_asset("M_Sky", "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
-    if is_new:
-        sky.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
-        sky.set_editor_property("two_sided", True)
-        sky.set_editor_property("is_sky", True)
-        make = lambda kind, x, y: materials.create_material_expression(sky, kind, x, y)
-        view = make(unreal.MaterialExpressionCameraVectorWS, -1100, 0)
-        up = make(unreal.MaterialExpressionComponentMask, -950, 0)
-        for channel in "rgba":
-            up.set_editor_property(channel, channel == "b")
-        flip = make(unreal.MaterialExpressionMultiply, -800, 0)
-        flip.set_editor_property("const_b", -1.0)  # the vector points at the camera
-        clamp = make(unreal.MaterialExpressionSaturate, -650, 0)
-        curve = make(unreal.MaterialExpressionPower, -500, 0)
-        curve.set_editor_property("const_exponent", 0.45)
-        blend = make(unreal.MaterialExpressionLinearInterpolate, -300, 0)
-        low, high = (make(unreal.MaterialExpressionVectorParameter, -500, y) for y in (-300, -150))
-        low.set_editor_property("parameter_name", "Horizon")
-        high.set_editor_property("parameter_name", "Zenith")
-        link = materials.connect_material_expressions
-        link(view, "", up, ""), link(up, "", flip, "A"), link(flip, "", clamp, ""), link(clamp, "", curve, "Base")
-        link(low, "", blend, "A"), link(high, "", blend, "B"), link(curve, "", blend, "Alpha")
-        materials.connect_material_property(blend, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-        materials.recompile_material(sky)
+    sky = new_master("M_Sky")
+    sky.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    sky.set_editor_property("two_sided", True)
+    sky.set_editor_property("is_sky", True)
+    make = lambda kind, x, y: materials.create_material_expression(sky, kind, x, y)
+    view = make(unreal.MaterialExpressionCameraVectorWS, -1100, 0)
+    up = make(unreal.MaterialExpressionComponentMask, -950, 0)
+    for channel in "rgba":
+        up.set_editor_property(channel, channel == "b")
+    flip = make(unreal.MaterialExpressionMultiply, -800, 0)
+    flip.set_editor_property("const_b", -1.0)  # the vector points at the camera
+    clamp = make(unreal.MaterialExpressionSaturate, -650, 0)
+    curve = make(unreal.MaterialExpressionPower, -500, 0)
+    curve.set_editor_property("const_exponent", 0.45)
+    blend = make(unreal.MaterialExpressionLinearInterpolate, -300, 0)
+    low, high = (make(unreal.MaterialExpressionVectorParameter, -500, y) for y in (-300, -150))
+    low.set_editor_property("parameter_name", "Horizon")
+    high.set_editor_property("parameter_name", "Zenith")
+    link = materials.connect_material_expressions
+    link(view, "", up, ""), link(up, "", flip, "A"), link(flip, "", clamp, ""), link(clamp, "", curve, "Base")
+    link(low, "", blend, "A"), link(high, "", blend, "B"), link(curve, "", blend, "Alpha")
+    materials.connect_material_property(blend, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    materials.recompile_material(sky)
     return surface, sky
 
 
@@ -169,6 +176,18 @@ def import_props():
     return props
 
 
+def import_sounds():
+    for file in sorted((EXPORT / "Sounds").glob("*.wav")):
+        task = unreal.AssetImportTask()
+        for name, value in (("filename", str(file)), ("destination_path", "/Game/Sounds"), ("destination_name", file.stem), ("automated", True), ("replace_existing", True), ("save", False)):
+            task.set_editor_property(name, value)
+        tools.import_asset_tasks([task])
+        sound = assets.load_asset(f"/Game/Sounds/{file.stem}")
+        if not sound:
+            raise RuntimeError(f"Could not import {file}")
+        sound.set_editor_property("looping", file.stem == "S_Music")
+
+
 # ---------------------------------------------------------------- level
 
 def build_level(props, sky_material):
@@ -192,7 +211,7 @@ def build_level(props, sky_material):
         actor = spawn(props[name], (x, y, z), yaw=yaw, folder=name[3:])
         actor.set_actor_scale3d(unreal.Vector(scale, scale, scale))
         if name in NO_COLLISION:
-            actor.static_mesh_component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+            actor.static_mesh_component.set_collision_profile_name("NoCollision")
             actor.static_mesh_component.set_editor_property("can_ever_affect_navigation", False)
 
     sun_plan = plan["sun"]
@@ -215,7 +234,7 @@ def build_level(props, sky_material):
     dome = spawn(assets.load_asset("/Engine/BasicShapes/Sphere"))
     dome.set_actor_label("Sky")
     dome.set_actor_scale3d(unreal.Vector(800, 800, 800))
-    dome.static_mesh_component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+    dome.static_mesh_component.set_collision_profile_name("NoCollision")
     dome.static_mesh_component.set_editor_property("can_ever_affect_navigation", False)
     dome.static_mesh_component.set_cast_shadow(False)
     materials.set_material_instance_vector_parameter_value(sky_material, "Zenith", colour([value * 0.6 for value in sun_plan["sky"]]))
@@ -248,10 +267,14 @@ def build_level(props, sky_material):
 
 
 def main():
+    # An open level locks the files it uses, so nothing in it could be replaced.
+    unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
+    unreal.SystemLibrary.collect_garbage()
     # The newer importer ignores some of the options above.
     unreal.SystemLibrary.execute_console_command(None, "Interchange.FeatureFlags.Import.FBX 0")
     sky_material = make_instances(*make_masters())
     import_characters()
+    import_sounds()
     props = import_props()
     build_level(props, sky_material)
     assets.save_directory("/Game", only_if_is_dirty=False, recursive=True)

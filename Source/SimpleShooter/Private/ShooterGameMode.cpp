@@ -1,4 +1,8 @@
 #include "ShooterGameMode.h"
+#include "CharacterArt.h"
+#include "CinematicDirector.h"
+#include "Dropship.h"
+#include "GameSounds.h"
 #include "HealthComponent.h"
 #include "ShooterCharacter.h"
 #include "ShooterEnemy.h"
@@ -10,6 +14,17 @@
 #include "NavigationSystem.h"
 #include "TimerManager.h"
 
+namespace
+{
+	const TCHAR* AgainOption = TEXT("Again");
+	const FVector HoverHeight(0.0, 0.0, 960.0); // of the ship over the soldier's feet, so that the jump starts at its hatch
+
+	FVector FeetOf(const ACharacter& Character)
+	{
+		return Character.GetActorLocation() - FVector(0.0, 0.0, Character.GetDefaultHalfHeight());
+	}
+}
+
 AShooterGameMode::AShooterGameMode()
 {
 	DefaultPawnClass = AShooterCharacter::StaticClass();
@@ -20,9 +35,267 @@ AShooterGameMode::AShooterGameMode()
 void AShooterGameMode::BeginPlay()
 {
 	Super::BeginPlay();
-	GetWorldTimerManager().SetTimer(WaveTimer, this, &AShooterGameMode::StartNextWave, SecondsBetweenWaves, false);
+	Director = GetWorld()->SpawnActor<ACinematicDirector>();
+	Sounds = GameSounds::LoadAll();
+	GameSounds::Loop(this, TEXT("Music"), 0.4f);
+
+	// A tick later, when the player's pawn is sure to exist.
+	GetWorldTimerManager().SetTimerForNextTick(this, &AShooterGameMode::BeginMatch);
 }
 
+void AShooterGameMode::BeginMatch()
+{
+	AShooterCharacter* Player = Cast<AShooterCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+	if (!Player)
+	{
+		return;
+	}
+	Player->GetHealth()->OnDied.AddUniqueDynamic(this, &AShooterGameMode::HandlePlayerDied);
+	if (UGameplayStatics::HasOption(OptionsString, AgainOption))
+	{
+		// Nobody wants to watch the intro again after every defeat.
+		GetWorldTimerManager().SetTimer(WaveTimer, this, &AShooterGameMode::StartNextWave, 1.5f, false);
+	}
+	else
+	{
+		PlayIntro(*Player);
+	}
+}
+
+bool AShooterGameMode::IsFilmPlaying() const
+{
+	return Director.IsValid() && Director->IsPlaying();
+}
+
+void AShooterGameMode::SkipFilm() const
+{
+	if (Director.IsValid())
+	{
+		Director->Skip();
+	}
+}
+
+void AShooterGameMode::PlayIntro(AShooterCharacter& Player)
+{
+	AShooterCharacter* Soldier = &Player;
+	Player.SetActorHiddenInGame(true); // still in the ship
+
+	const FVector Forward = Player.GetActorForwardVector();
+	const FVector Right = Player.GetActorRightVector();
+	const FVector Feet = FeetOf(Player);
+
+	// The first wave is already in the yard, switched off.
+	Wave = 1;
+	const int32 Count = ShooterRules::EnemiesInWave(Wave);
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const double Side = Index - (Count - 1) * 0.5;
+		const FVector Place = Player.GetActorLocation() + Forward * (1350.0 + 90.0 * FMath::Abs(Side)) + Right * Side * 250.0;
+		if (AShooterEnemy* Enemy = SpawnEnemy(Place, Player.GetActorRotation().Yaw + 180.0))
+		{
+			Enemy->PowerDown();
+			IntroEnemies.Add(Enemy);
+			++EnemiesLeft;
+		}
+	}
+	if (IntroEnemies.IsEmpty())
+	{
+		// Something is in the way, so start like any other wave.
+		Wave = 0;
+		EndIntro();
+		return;
+	}
+	const TWeakObjectPtr<AShooterEnemy> Leader = IntroEnemies[IntroEnemies.Num() / 2];
+
+	ADropship::Spawn(*GetWorld(), Feet - Forward * 4200.0 - Right * 1500.0 + FVector(0.0, 0.0, 1900.0), Feet + HoverHeight, Feet + Forward * 5200.0 + Right * 1800.0 + FVector(0.0, 0.0, 2600.0), 2.0f);
+
+	// Distances are in cm from the character's feet: forward, right, up.
+	TArray<FCameraShot> Shots;
+
+	FCameraShot& Arrival = Shots.AddDefaulted_GetRef();
+	Arrival.Around = Soldier;
+	Arrival.From = FVector(1500.0, 620.0, 260.0);
+	Arrival.To = FVector(1100.0, 420.0, 150.0);
+	Arrival.LookFrom = FVector(-600.0, -200.0, 1050.0);
+	Arrival.LookTo = FVector(0.0, 0.0, 780.0);
+	Arrival.LensFrom = 22.0f;
+	Arrival.LensTo = 26.0f;
+	Arrival.Seconds = 4.0f;
+	Arrival.bFadeIn = true;
+	Arrival.Title = TEXT("THE OUTPOST");
+	Arrival.Subtitle = TEXT("No signal for nine hours");
+
+	FCameraShot& Landing = Shots.AddDefaulted_GetRef();
+	Landing.Around = Soldier;
+	Landing.From = FVector(400.0, -170.0, 26.0);
+	Landing.To = FVector(350.0, -140.0, 34.0);
+	Landing.LookFrom = FVector(0.0, 0.0, 135.0);
+	Landing.LookTo = FVector(0.0, 0.0, 85.0);
+	Landing.LensFrom = 24.0f;
+	Landing.LensTo = 28.0f;
+	Landing.Seconds = 1.45f;
+	Landing.Cues.Add({ 0.0f, [Soldier]
+	{
+		Soldier->SetActorHiddenInGame(false);
+		CharacterArt::PlayScene(*Soldier, TEXT("Drop"));
+	} });
+	Landing.Cues.Add({ 0.55f, [this, Soldier]
+	{
+		GameSounds::PlayAt(this, TEXT("Land"), FeetOf(*Soldier));
+		Director->AddShake(0.9f);
+	} });
+
+	FCameraShot& Visor = Shots.AddDefaulted_GetRef(); // the head comes up, then the rifle
+	Visor.Around = Soldier;
+	Visor.From = FVector(235.0, -85.0, 88.0);
+	Visor.To = FVector(205.0, -50.0, 120.0);
+	Visor.LookFrom = FVector(38.0, 0.0, 112.0);
+	Visor.LookTo = FVector(5.0, 0.0, 150.0);
+	Visor.LensFrom = 42.0f;
+	Visor.LensTo = 38.0f;
+	Visor.Seconds = 1.7f;
+
+	FCameraShot& Machines = Shots.AddDefaulted_GetRef();
+	Machines.Around = Leader.Get();
+	Machines.From = FVector(280.0, -190.0, 40.0);
+	Machines.To = FVector(275.0, -90.0, 72.0);
+	Machines.LookFrom = FVector(0.0, 0.0, 92.0);
+	Machines.LookTo = FVector(0.0, 0.0, 132.0);
+	Machines.LensFrom = 26.0f;
+	Machines.LensTo = 30.0f;
+	Machines.Seconds = 3.6f;
+	Machines.Title = TEXT("WAVE 1");
+	Machines.Subtitle = TEXT("They were waiting");
+	Machines.Cues.Add({ 0.1f, [this] { GameSounds::Play(this, TEXT("PowerUp")); } });
+	for (int32 Index = 0; Index < IntroEnemies.Num(); ++Index)
+	{
+		const TWeakObjectPtr<AShooterEnemy> Enemy = IntroEnemies[Index];
+		Machines.Cues.Add({ 0.12f + 0.22f * Index, [Enemy]
+		{
+			if (Enemy.IsValid())
+			{
+				Enemy->PowerUp();
+			}
+		} });
+	}
+
+	FCameraShot& Stand = Shots.AddDefaulted_GetRef(); // ends close to where the game's camera is
+	Stand.Around = Soldier;
+	Stand.From = FVector(-190.0, -130.0, 120.0);
+	Stand.To = FVector(-270.0, 40.0, 165.0);
+	Stand.LookFrom = Stand.LookTo = FVector(700.0, 0.0, 120.0);
+	Stand.LensFrom = 32.0f;
+	Stand.LensTo = 24.0f;
+	Stand.Seconds = 1.4f;
+
+	Director->Play(MoveTemp(Shots), [this] { EndIntro(); });
+}
+
+void AShooterGameMode::EndIntro()
+{
+	if (AShooterCharacter* Player = Cast<AShooterCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)))
+	{
+		Player->SetActorHiddenInGame(false); // the film may have been skipped before the jump
+		CharacterArt::StopScene(*Player);
+	}
+	for (const TWeakObjectPtr<AShooterEnemy>& Enemy : IntroEnemies)
+	{
+		if (Enemy.IsValid())
+		{
+			Enemy->Wake();
+		}
+	}
+	if (IntroEnemies.IsEmpty())
+	{
+		StartNextWave();
+	}
+	else
+	{
+		WaveStartTime = GetWorld()->GetTimeSeconds();
+		GameSounds::Play(this, TEXT("Wave"), 0.7f);
+	}
+}
+
+void AShooterGameMode::PlayWin(AShooterCharacter& Player, const AActor* LastEnemy)
+{
+	Player.DropControls();
+	GameSounds::Play(this, TEXT("Win"));
+	AShooterCharacter* Soldier = &Player;
+	TArray<FCameraShot> Shots;
+
+	FCameraShot& LastKill = Shots.AddDefaulted_GetRef();
+	LastKill.Around = Cast<ACharacter>(LastEnemy);
+	LastKill.From = FVector(210.0, -240.0, 45.0);
+	LastKill.To = FVector(290.0, -120.0, 60.0);
+	LastKill.LookFrom = FVector(0.0, 0.0, 105.0);
+	LastKill.LookTo = FVector(-40.0, 0.0, 35.0);
+	LastKill.LensFrom = 28.0f;
+	LastKill.LensTo = 32.0f;
+	LastKill.Seconds = 2.6f;
+	LastKill.Speed = 0.4f;
+
+	FCameraShot& AllClear = Shots.AddDefaulted_GetRef();
+	AllClear.Around = Soldier;
+	AllClear.From = FVector(280.0, -170.0, 70.0);
+	AllClear.To = FVector(215.0, 90.0, 120.0);
+	AllClear.LookFrom = FVector(0.0, 0.0, 118.0);
+	AllClear.LookTo = FVector(0.0, 0.0, 148.0);
+	AllClear.LensFrom = 34.0f;
+	AllClear.LensTo = 42.0f;
+	AllClear.Seconds = 3.9f;
+	AllClear.bOrbit = true;
+	AllClear.Cues.Add({ 0.0f, [Soldier] { CharacterArt::PlayScene(*Soldier, TEXT("AllClear")); } });
+	AllClear.Cues.Add({ 1.6f, [this, Soldier]
+	{
+		const FVector Feet = FeetOf(*Soldier);
+		const FVector Forward = Soldier->GetActorForwardVector();
+		const FVector Right = Soldier->GetActorRightVector();
+		ADropship::Spawn(*GetWorld(), Feet - Forward * 3200.0 + Right * 2600.0 + FVector(0.0, 0.0, 2300.0), Feet - Forward * 420.0 + FVector(0.0, 0.0, 720.0), Feet, 0.0f);
+	} });
+
+	FCameraShot& RideHome = Shots.AddDefaulted_GetRef();
+	RideHome.Around = Soldier;
+	RideHome.From = FVector(430.0, -230.0, 28.0);
+	RideHome.To = FVector(520.0, -170.0, 34.0);
+	RideHome.LookFrom = FVector(-60.0, 0.0, 215.0);
+	RideHome.LookTo = FVector(-60.0, 0.0, 275.0);
+	RideHome.LensFrom = 22.0f;
+	RideHome.LensTo = 20.0f;
+	RideHome.Seconds = 8.0f;
+	RideHome.bHold = true;
+
+	Director->Play(MoveTemp(Shots));
+}
+
+void AShooterGameMode::PlayLoss(AShooterCharacter& Player)
+{
+	GameSounds::Play(this, TEXT("Lose"));
+	TArray<FCameraShot> Shots;
+
+	FCameraShot& Falling = Shots.AddDefaulted_GetRef();
+	Falling.Around = &Player;
+	Falling.From = FVector(120.0, -290.0, 50.0);
+	Falling.To = FVector(-60.0, -300.0, 38.0);
+	Falling.LookFrom = FVector(0.0, 0.0, 105.0);
+	Falling.LookTo = FVector(-45.0, 0.0, 30.0);
+	Falling.LensFrom = 28.0f;
+	Falling.LensTo = 34.0f;
+	Falling.Seconds = 2.8f;
+	Falling.Speed = 0.45f;
+
+	FCameraShot& Alone = Shots.AddDefaulted_GetRef(); // rises away from the body
+	Alone.Around = &Player;
+	Alone.From = FVector(130.0, 60.0, 220.0);
+	Alone.To = FVector(60.0, 120.0, 900.0);
+	Alone.LookFrom = FVector(-60.0, 0.0, 10.0);
+	Alone.LookTo = FVector(-40.0, 0.0, 10.0);
+	Alone.LensFrom = 28.0f;
+	Alone.LensTo = 24.0f;
+	Alone.Seconds = 12.0f;
+	Alone.bHold = true;
+
+	Director->Play(MoveTemp(Shots));
+}
 void AShooterGameMode::StartNextWave()
 {
 	const AShooterCharacter* Player = Cast<AShooterCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
@@ -30,14 +303,15 @@ void AShooterGameMode::StartNextWave()
 	{
 		return;
 	}
-	Player->GetHealth()->OnDied.AddUniqueDynamic(this, &AShooterGameMode::HandlePlayerDied);
 
 	++Wave;
+	WaveStartTime = GetWorld()->GetTimeSeconds();
+	GameSounds::Play(this, TEXT("Wave"), 0.7f);
 	const int32 Wanted = ShooterRules::EnemiesInWave(Wave);
 	for (int32 Index = 0; Index < Wanted; ++Index)
 	{
 		FVector Location;
-		if (FindSpawnPoint(*Player, Location) && SpawnEnemy(Location))
+		if (FindSpawnPoint(*Player, Location) && SpawnEnemy(Location, FMath::FRandRange(0.0, 360.0)))
 		{
 			++EnemiesLeft;
 		}
@@ -75,19 +349,17 @@ bool AShooterGameMode::FindSpawnPoint(const APawn& Player, FVector& OutLocation)
 	return false;
 }
 
-bool AShooterGameMode::SpawnEnemy(const FVector& Location)
+AShooterEnemy* AShooterGameMode::SpawnEnemy(const FVector& Location, double Yaw)
 {
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
 
-	const FRotator Rotation(0.0, FMath::FRandRange(0.0, 360.0), 0.0);
-	AShooterEnemy* Enemy = GetWorld()->SpawnActor<AShooterEnemy>(EnemyClass, Location, Rotation, Params);
-	if (!Enemy)
+	AShooterEnemy* Enemy = GetWorld()->SpawnActor<AShooterEnemy>(EnemyClass, Location, FRotator(0.0, Yaw, 0.0), Params);
+	if (Enemy)
 	{
-		return false;
+		Enemy->GetHealth()->OnDied.AddDynamic(this, &AShooterGameMode::HandleEnemyDied);
 	}
-	Enemy->GetHealth()->OnDied.AddDynamic(this, &AShooterGameMode::HandleEnemyDied);
-	return true;
+	return Enemy;
 }
 
 void AShooterGameMode::HandleEnemyDied(AActor* Victim, AController* Killer)
@@ -102,6 +374,10 @@ void AShooterGameMode::HandleEnemyDied(AActor* Victim, AController* Killer)
 	if (Wave >= WavesToWin)
 	{
 		State = EShooterMatchState::Won;
+		if (AShooterCharacter* Player = Cast<AShooterCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)))
+		{
+			PlayWin(*Player, Victim);
+		}
 		return;
 	}
 	GetWorldTimerManager().SetTimer(WaveTimer, this, &AShooterGameMode::StartNextWave, SecondsBetweenWaves, false);
@@ -112,6 +388,7 @@ void AShooterGameMode::HandlePlayerDied(AActor* Victim, AController* Killer)
 	if (State == EShooterMatchState::Playing)
 	{
 		State = EShooterMatchState::Lost;
+		PlayLoss(*CastChecked<AShooterCharacter>(Victim));
 	}
 }
 
@@ -119,6 +396,10 @@ void AShooterGameMode::RestartIfMatchOver()
 {
 	if (State != EShooterMatchState::Playing)
 	{
-		UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this)));
+		UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this)), true, AgainOption);
+	}
+	else
+	{
+		SkipFilm();
 	}
 }
