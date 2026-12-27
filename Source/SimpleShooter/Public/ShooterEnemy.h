@@ -5,6 +5,7 @@
 #include "ShooterEnemy.generated.h"
 
 class UHealthComponent;
+class UPointLightComponent;
 class UStaticMeshComponent;
 class UWeaponComponent;
 
@@ -39,6 +40,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	TObjectPtr<UWeaponComponent> Weapon;
+
+	/** A little red light on the chest, so that they can be seen in the shade. */
+	UPROPERTY(VisibleAnywhere, Category = "Components")
+	TObjectPtr<UPointLightComponent> Lamp;
 
 	UPROPERTY(EditAnywhere, Category = "Movement")
 	float PatrolSpeed = 200.0f;

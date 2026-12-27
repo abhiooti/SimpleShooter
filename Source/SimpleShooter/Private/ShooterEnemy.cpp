@@ -5,6 +5,7 @@
 #include "ShooterEnemyController.h"
 #include "WeaponComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -12,8 +13,9 @@
 
 namespace
 {
-	const FLinearColor Armour(0.26f, 0.03f, 0.022f); // dark red, so that nobody mistakes them for the player
-	constexpr float LightsOnArmour = 6.0f;
+	const FLinearColor Armour(0.4f, 0.045f, 0.03f); // dark red, so that nobody mistakes them for the player
+	constexpr float LightsOnArmour = 14.0f;
+	constexpr float LampStrength = 0.6f; // candela
 	constexpr float LieSeconds = 14.0f;
 }
 
@@ -46,6 +48,15 @@ AShooterEnemy::AShooterEnemy()
 	{
 		PlaceholderBody->SetStaticMesh(BodyMesh.Object);
 	}
+
+	Lamp = CreateDefaultSubobject<UPointLightComponent>(TEXT("Lamp"));
+	Lamp->SetupAttachment(RootComponent);
+	Lamp->SetRelativeLocation(FVector(42.0, 0.0, 48.0)); // in front of the chest
+	Lamp->SetLightColor(FLinearColor(1.0f, 0.1f, 0.05f));
+	Lamp->SetIntensityUnits(ELightUnits::Candelas);
+	Lamp->SetIntensity(LampStrength);
+	Lamp->SetAttenuationRadius(170.0f);
+	Lamp->SetCastShadows(false);
 
 	Health = CreateDefaultSubobject<UHealthComponent>(TEXT("Health"));
 
@@ -91,6 +102,7 @@ void AShooterEnemy::HandleDeath(AActor* Victim, AController* Killer)
 {
 	Weapon->StopFire(true);
 	SetActorTickEnabled(false);
+	Lamp->SetVisibility(false);
 	CharacterArt::Fall(*this, Killer);
 	DetachFromControllerPendingDestroy();
 	GetCharacterMovement()->DisableMovement();

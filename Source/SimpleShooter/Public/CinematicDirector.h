@@ -76,8 +76,8 @@ public:
 	/** Bars, titles and fades, on a screen of this size. Call it from DrawHUD. */
 	void Draw(AHUD& Hud, float Width, float Height) const;
 
-	/** Big words in the film font, with their middle at X, Y. Height is in pixels. */
-	void DrawTitle(AHUD& Hud, const FString& Words, const FLinearColor& Color, float X, float Y, float Height) const;
+	/** Words in the film font, with their middle at X, Y. Height is in pixels. With Align at 0 they start at X, and with 1 they end there. */
+	void DrawTitle(AHUD& Hud, const FString& Words, const FLinearColor& Color, float X, float Y, float Height, float Align = 0.5f) const;
 
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

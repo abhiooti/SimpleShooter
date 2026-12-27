@@ -358,7 +358,7 @@ void ACinematicDirector::Draw(AHUD& Hud, float Width, float Height) const
 	}
 }
 
-void ACinematicDirector::DrawTitle(AHUD& Hud, const FString& Words, const FLinearColor& Color, float X, float Y, float Height) const
+void ACinematicDirector::DrawTitle(AHUD& Hud, const FString& Words, const FLinearColor& Color, float X, float Y, float Height, float Align) const
 {
 	if (Words.IsEmpty() || Color.A <= 0.0f)
 	{
@@ -368,7 +368,7 @@ void ACinematicDirector::DrawTitle(AHUD& Hud, const FString& Words, const FLinea
 	float High = 0.0f;
 	Hud.GetTextSize(Words, Wide, High, Font, 1.0f);
 	const float Scale = Height / FMath::Max(High, 1.0f);
-	const float Left = X - Wide * Scale * 0.5f;
+	const float Left = X - Wide * Scale * Align;
 	const float Top = Y - Height * 0.5f;
 	const float Shadow = FMath::Max(Height * 0.04f, 2.0f); // small words need it most, against a bright sky
 	Hud.DrawText(Words, FLinearColor(0.0f, 0.0f, 0.0f, Color.A * 0.85f), Left + Shadow, Top + Shadow, Font, Scale);

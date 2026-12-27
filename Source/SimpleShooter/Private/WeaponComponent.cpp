@@ -106,6 +106,11 @@ bool UWeaponComponent::IsReloading() const
 	return GetWorld()->GetTimerManager().IsTimerActive(ReloadTimer);
 }
 
+float UWeaponComponent::GetReloadShare() const
+{
+	return IsReloading() ? FMath::Clamp(GetWorld()->GetTimerManager().GetTimerElapsed(ReloadTimer) / ReloadSeconds, 0.0f, 1.0f) : 0.0f;
+}
+
 float UWeaponComponent::SecondsSinceLastShot() const
 {
 	return static_cast<float>(GetWorld()->GetTimeSeconds() - LastShotTime);

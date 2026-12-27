@@ -44,6 +44,9 @@ public:
 	bool IsRaised() const;
 
 	bool IsReloading() const;
+
+	/** How much of the reload is done, from 0 to 1. */
+	float GetReloadShare() const;
 	int32 GetLoadedAmmo() const { return Magazine.Loaded; }
 	int32 GetShotsFired() const { return ShotsFired; }
 	int32 GetReserveAmmo() const { return Magazine.Reserve; }

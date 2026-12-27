@@ -159,21 +159,27 @@ void ABattleEffects::Flash(const FVector& At, float Intensity, float Radius)
 
 void ABattleEffects::ShowShot(const FVector& Muzzle, const FVector& Along)
 {
-	// The gas burns for about two frames, in a different shape every time.
-	for (const bool bNear : { true, false })
+	// The gas burns for about three frames, in a different shape every time. It is widest right at the barrel.
+	struct FBurst
+	{
+		double Ahead;
+		double Size;
+		float Glow;
+	};
+	for (const FBurst& Burst : { FBurst{ 6.0, 46.0, 16.0f }, FBurst{ 22.0, 34.0, 13.0f }, FBurst{ 38.0, 21.0, 10.0f } })
 	{
 		FSprite Fire;
-		Fire.At = Muzzle + Along * (bNear ? 7.0 : 20.0);
-		Fire.Size = FVector2D((bNear ? 30.0 : 20.0) * FMath::FRandRange(0.75, 1.25));
+		Fire.At = Muzzle + Along * Burst.Ahead;
+		Fire.Size = FVector2D(Burst.Size * FMath::FRandRange(0.75, 1.25));
 		Fire.EndSize = Fire.Size * 1.25;
 		Fire.Roll = FMath::FRandRange(0.0f, 360.0f);
 		Fire.FirstFrame = Fire.LastFrame = static_cast<float>(FMath::RandHelper(16));
-		Fire.Life = 0.036f;
+		Fire.Life = 0.05f;
 		Fire.FadeOut = 0.4f;
-		Fire.Glow = bNear ? 16.0f : 11.0f;
+		Fire.Glow = Burst.Glow;
 		Flashes->Add(Fire);
 	}
-	Flash(Muzzle + Along * 12.0, 16000.0f, 700.0f);
+	Flash(Muzzle + Along * 12.0, 24000.0f, 900.0f);
 
 	// Smoke shoots out, stops at once and hangs in the air.
 	for (int32 Index = 0; Index < 3; ++Index)

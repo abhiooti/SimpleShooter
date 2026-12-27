@@ -9,6 +9,17 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 
+namespace
+{
+	const FLinearColor Pale(0.92f, 0.94f, 0.9f, 1.0f);
+	const FLinearColor Alarm(0.95f, 0.13f, 0.07f, 1.0f);
+	constexpr float Edge = 52.0f; // from the border of the screen, for one that is 1080 pixels high
+	constexpr float LowHealth = 0.3f;
+	constexpr int32 HealthParts = 8;
+	constexpr int32 FewRounds = 6;
+	constexpr int32 HurtSteps = 22;
+}
+
 void AShooterHUD::DrawHUD()
 {
 	Super::DrawHUD();
@@ -32,12 +43,14 @@ void AShooterHUD::DrawHUD()
 			return; // nothing else belongs in a film
 		}
 		DrawWaveTitle(*GameMode, *Director);
+		DrawHealth(*Player, *Director);
+		DrawAmmo(*Player, *Director);
+		DrawMatch(*GameMode, *Director);
 	}
 
 	// AddUnique makes this safe to repeat, and it keeps working if the player gets a new pawn.
 	Player->GetWeapon()->OnHitTarget.AddUniqueDynamic(this, &AShooterHUD::HandleHitTarget);
 
-	DrawStatus(*Player, *GameMode);
 	DrawCrosshair(*Player);
 }
 
@@ -52,11 +65,15 @@ void AShooterHUD::DrawCrosshair(const AShooterCharacter& Player)
 	const float Gap = FMath::Tan(FMath::DegreesToRadians(Player.GetWeapon()->GetSpreadDegrees())) * PixelsPerTan;
 	const float Length = 9.0f;
 
-	const FLinearColor Color = FLinearColor::White;
-	DrawLine(CenterX - Gap - Length, CenterY, CenterX - Gap, CenterY, Color, 2.0f);
-	DrawLine(CenterX + Gap, CenterY, CenterX + Gap + Length, CenterY, Color, 2.0f);
-	DrawLine(CenterX, CenterY - Gap - Length, CenterX, CenterY - Gap, Color, 2.0f);
-	DrawLine(CenterX, CenterY + Gap, CenterX, CenterY + Gap + Length, Color, 2.0f);
+	for (const bool bShadow : { true, false }) // white alone is lost against the sky
+	{
+		const FLinearColor Color = bShadow ? FLinearColor(0.0f, 0.0f, 0.0f, 0.5f) : FLinearColor(1.0f, 1.0f, 1.0f, 0.9f);
+		const float Thick = bShadow ? 4.0f : 2.0f;
+		DrawLine(CenterX - Gap - Length, CenterY, CenterX - Gap, CenterY, Color, Thick);
+		DrawLine(CenterX + Gap, CenterY, CenterX + Gap + Length, CenterY, Color, Thick);
+		DrawLine(CenterX, CenterY - Gap - Length, CenterX, CenterY - Gap, Color, Thick);
+		DrawLine(CenterX, CenterY + Gap, CenterX, CenterY + Gap + Length, Color, Thick);
+	}
 
 	if (GetWorld()->GetTimeSeconds() - LastHitTime < 0.15)
 	{
@@ -71,22 +88,87 @@ void AShooterHUD::DrawCrosshair(const AShooterCharacter& Player)
 	}
 }
 
-void AShooterHUD::DrawStatus(const AShooterCharacter& Player, const AShooterGameMode& GameMode)
+void AShooterHUD::DrawHealth(const AShooterCharacter& Player, const ACinematicDirector& Director)
 {
-	const float Margin = 40.0f;
-	const float Bottom = Canvas->ClipY - Margin;
+	const float Unit = Canvas->ClipY / 1080.0f;
+	const float Seconds = GetWorld()->GetDeltaSeconds();
+	const float Health = Player.GetHealth()->GetHealthPercent();
+	const float Lost = LastHealth - Health;
+	Hurt = Lost > 0.0f ? FMath::Min(Hurt + 0.35f + Lost * 3.0f, 1.0f) : FMath::FInterpTo(Hurt, 0.0f, Seconds, 2.4f);
+	SlowHealth = FMath::Max(FMath::FInterpConstantTo(SlowHealth, Health, Seconds, 0.3f), Health);
+	LastHealth = Health;
 
-	const float HealthPercent = Player.GetHealth()->GetHealthPercent();
-	DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.5f), Margin, Bottom - 20.0f, 260.0f, 20.0f);
-	DrawRect(HealthPercent > 0.3f ? FLinearColor::Green : FLinearColor::Red, Margin, Bottom - 20.0f, 260.0f * HealthPercent, 20.0f);
+	const bool bLow = Health <= LowHealth;
+	const float Beat = bLow ? 0.75f + 0.25f * FMath::Sin(static_cast<float>(GetWorld()->GetTimeSeconds()) * 8.0f) : 1.0f;
+	DrawHurt(FMath::Max(Hurt, bLow ? 0.45f * Beat : 0.0f));
 
-	const FString Ammo = Player.GetWeapon()->IsReloading()
-		? FString(TEXT("Reloading"))
-		: FString::Printf(TEXT("%d / %d"), Player.GetWeapon()->GetLoadedAmmo(), Player.GetWeapon()->GetReserveAmmo());
-	DrawText(Ammo, FLinearColor::White, Canvas->ClipX - 200.0f, Bottom - 30.0f, nullptr, 1.6f);
+	const FLinearColor Color = bLow ? Alarm : Pale;
+	const float Left = Edge * Unit;
+	const float Bottom = Canvas->ClipY - Edge * Unit;
+	Director.DrawTitle(*this, FString::FromInt(FMath::CeilToInt32(Health * 100.0f)), Color, Left, Bottom - 34.0f * Unit, 42.0f * Unit, 0.0f);
 
-	const FString Match = FString::Printf(TEXT("Wave %d    Enemies %d    Score %d"), GameMode.GetWave(), GameMode.GetEnemiesLeft(), GameMode.GetScore());
-	DrawText(Match, FLinearColor::White, Margin, Margin, nullptr, 1.4f);
+	const float Width = 34.0f * Unit;
+	const float Height = 7.0f * Unit;
+	for (int32 Index = 0; Index < HealthParts; ++Index)
+	{
+		const float X = Left + Index * (Width + 4.0f * Unit);
+		const auto Fill = [&](float Share) { return Width * FMath::Clamp(Share * HealthParts - Index, 0.0f, 1.0f); };
+		DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.45f), X - Unit, Bottom - Height - Unit, Width + 2.0f * Unit, Height + 2.0f * Unit);
+		DrawRect(Alarm.CopyWithNewOpacity(0.7f), X, Bottom - Height, Fill(SlowHealth), Height);
+		DrawRect(Color.CopyWithNewOpacity(0.95f * Beat), X, Bottom - Height, Fill(Health), Height);
+	}
+}
+
+void AShooterHUD::DrawAmmo(const AShooterCharacter& Player, const ACinematicDirector& Director)
+{
+	const UWeaponComponent& Gun = *Player.GetWeapon();
+	const float Unit = Canvas->ClipY / 1080.0f;
+	const float Right = Canvas->ClipX - Edge * Unit;
+	const float Bottom = Canvas->ClipY - Edge * Unit;
+	const int32 Loaded = Gun.GetLoadedAmmo();
+	const bool bFew = Loaded <= FewRounds;
+
+	Director.DrawTitle(*this, FString::Printf(TEXT("/ %d"), Gun.GetReserveAmmo()), Pale.CopyWithNewOpacity(0.65f), Right, Bottom - 26.0f * Unit, 26.0f * Unit, 1.0f);
+	Director.DrawTitle(*this, FString::FromInt(Loaded), bFew ? Alarm : Pale, Right - 78.0f * Unit, Bottom - 34.0f * Unit, 54.0f * Unit, 1.0f);
+
+	const float Width = 190.0f * Unit;
+	const float Height = 3.0f * Unit;
+	const float Share = Gun.IsReloading() ? Gun.GetReloadShare() : static_cast<float>(Loaded) / Gun.Magazine.Capacity;
+	DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.45f), Right - Width, Bottom - Height, Width, Height);
+	DrawRect(bFew && !Gun.IsReloading() ? Alarm : Pale, Right - Width * Share, Bottom - Height, Width * Share, Height);
+	if (Gun.IsReloading() || bFew)
+	{
+		Director.DrawTitle(*this, Gun.IsReloading() ? TEXT("RELOADING") : (Gun.GetReserveAmmo() > 0 ? TEXT("R  RELOAD") : TEXT("LAST ROUNDS")), Pale, Right, Bottom - 76.0f * Unit, 17.0f * Unit, 1.0f);
+	}
+}
+
+void AShooterHUD::DrawMatch(const AShooterGameMode& GameMode, const ACinematicDirector& Director)
+{
+	const float Unit = Canvas->ClipY / 1080.0f;
+	const float Left = Edge * Unit;
+	Director.DrawTitle(*this, FString::Printf(TEXT("WAVE %d"), GameMode.GetWave()), Pale, Left, Edge * Unit, 26.0f * Unit, 0.0f);
+	Director.DrawTitle(*this, FString::Printf(TEXT("%d hostile"), GameMode.GetEnemiesLeft()), Pale.CopyWithNewOpacity(0.7f), Left, (Edge + 28.0f) * Unit, 18.0f * Unit, 0.0f);
+	Director.DrawTitle(*this, FString::Printf(TEXT("%06d"), GameMode.GetScore()), Pale.CopyWithNewOpacity(0.8f), Canvas->ClipX - Left, Edge * Unit, 24.0f * Unit, 1.0f);
+}
+
+void AShooterHUD::DrawHurt(float Strength)
+{
+	if (Strength <= 0.01f)
+	{
+		return;
+	}
+	const float Width = Canvas->ClipX;
+	const float Height = Canvas->ClipY;
+	const float Step = Height * 0.007f;
+	for (int32 Index = 0; Index < HurtSteps; ++Index) // thin frames inside each other, fainter towards the middle
+	{
+		const float Inside = Index * Step;
+		const FLinearColor Color(0.42f, 0.0f, 0.0f, 0.5f * Strength * FMath::Square(1.0f - static_cast<float>(Index) / HurtSteps));
+		DrawRect(Color, Inside, Inside, Width - 2.0f * Inside, Step);
+		DrawRect(Color, Inside, Height - Inside - Step, Width - 2.0f * Inside, Step);
+		DrawRect(Color, Inside, Inside + Step, Step, Height - 2.0f * (Inside + Step));
+		DrawRect(Color, Width - Inside - Step, Inside + Step, Step, Height - 2.0f * (Inside + Step));
+	}
 }
 
 void AShooterHUD::DrawEndScreen(const AShooterGameMode& GameMode, const ACinematicDirector& Director)
