@@ -130,6 +130,10 @@ float UWeaponComponent::GetSpreadDegrees() const
 
 void UWeaponComponent::FireShot()
 {
+	if (bHeldBack)
+	{
+		return; // the timer tries again
+	}
 	bShotDue = false;
 	if (!bTriggerHeld)
 	{

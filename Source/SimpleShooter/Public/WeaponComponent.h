@@ -34,6 +34,9 @@ public:
 	/** Crouching holds the gun steadier. It also takes longer to come up from behind cover, and it goes back down sooner. */
 	void SetCrouched(bool bNewCrouched) { bCrouched = bNewCrouched; }
 
+	/** While the shooter is still leaning out, the rifle points at the cover. Shots wait until this is over. */
+	void HoldBack(bool bHold) { bHeldBack = bHold; }
+
 	/** Keeps the rifle up between two bursts. */
 	void SetAlert(bool bNewAlert) { bAlert = bNewAlert; }
 
@@ -113,6 +116,7 @@ private:
 	int32 ShotsFired = 0;
 	bool bAiming = false;
 	bool bCrouched = false;
+	bool bHeldBack = false;
 	bool bAlert = false;
 	bool bTriggerHeld = false;
 	bool bShotDue = false; // the trigger was pulled, but the first shot has not left yet

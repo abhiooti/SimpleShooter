@@ -171,6 +171,7 @@ void AShooterCharacter::UpdateStance(float DeltaSeconds)
 	const bool bPeeking = PeekInput != 0.0f && bOnGround && !(bSprinting && !bAiming);
 	ShooterRules::Stance Wanted;
 	Wanted.Lean = bPeeking ? PeekInput * MeasureLeanRoom(PeekInput) : 0.0f;
+	Weapon->HoldBack(bPeeking && FMath::Abs(Wanted.Lean - Stance.Lean) > 0.3f);
 	if (bLow)
 	{
 		Wanted.Crouch = bUp && !bPeeking ? ShooterRules::Stance::CrouchToShootOver(MeasureCover()) : 1.0f;
