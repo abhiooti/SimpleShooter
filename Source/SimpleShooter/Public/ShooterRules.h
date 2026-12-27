@@ -79,14 +79,14 @@ namespace ShooterRules
 		static constexpr float LeanDrop = 8.0f;         // the legs are apart
 		static constexpr float BarrelClearance = 12.0f; // over the edge of the cover
 
-		float BarrelHeight() const { return StandingBarrel - CrouchDrop * Crouch - LeanDrop * std::fabs(Lean); }
+		float BarrelHeight() const { return StandingBarrel - CrouchDrop * Crouch - (Lean > 0.0f ? 19.0f : 4.0f) * std::fabs(Lean); } // the right shoulder sinks on the right and rises on the left
 		float ChestHeight() const { return 132.0f - CrouchDrop * Crouch - 12.0f * Duck - LeanDrop * std::fabs(Lean); }
-		float HeadHeight() const { return 168.0f - CrouchDrop * Crouch - 20.0f * Duck - LeanDrop * std::fabs(Lean); }
+		float HeadHeight() const { return 168.0f - CrouchDrop * Crouch - 20.0f * Duck - (Lean > 0.0f ? 17.0f : 11.0f) * std::fabs(Lean); }
 
 		/** The rifle is at the right shoulder, so a lean to the left has to go further for the barrel to get around a corner. */
 		float HipsSide() const { return (Lean > 0.0f ? 26.0f : 44.0f) * Lean; }
 		float ChestSide() const { return HipsSide() + 12.0f * Lean; }
-		float HeadSide() const { return HipsSide() + 26.0f * Lean; }
+		float HeadSide() const { return HipsSide() + (Lean > 0.0f ? 27.0f : 18.0f) * Lean; }
 		float BarrelSide() const { return 17.0f + HipsSide() + 19.0f * Lean; }
 
 		/** How far to crouch so that the barrel just clears cover of this height. All the way down if it is too high for that. */

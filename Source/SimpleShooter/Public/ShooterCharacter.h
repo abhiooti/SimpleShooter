@@ -182,6 +182,7 @@ private:
 	FRotator Kick = FRotator::ZeroRotator; // how far the last shots have thrown the view, in degrees
 	FRotator KickSpeed = FRotator::ZeroRotator;
 	ShooterRules::Stance Stance;
+	ShooterRules::Stance StanceSpeed; // change per second
 	float PeekInput = 0.0f; // -1 is left and 1 is right
 	int32 LastShotCount = 0;
 	bool bAiming = false;

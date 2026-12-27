@@ -156,9 +156,9 @@ void UShooterAnimInstance::ChooseClips(float DeltaSeconds)
 		// The clip always takes as long as the reload does.
 		PlayUpper(Reload, Reload ? Reload->GetPlayLength() / Weapon->ReloadSeconds : 1.0f, false, 0.12f);
 	}
-	else if (bMoving && Weapon->IsRaised())
+	else if (bMoving && (Weapon->IsRaised() || Stance.Crouch > 0.3f))
 	{
-		PlayUpper(Aim, 1.0f, true, 0.1f); // a run carries the rifle low, so the arms need their own clip to aim
+		PlayUpper(Aim, 1.0f, true, 0.1f); // a run carries the rifle low, so the arms need their own clip to aim or to stay off the ground in a crouch
 	}
 	if (Weapon->GetShotsFired() != LastShotCount)
 	{

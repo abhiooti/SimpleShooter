@@ -42,6 +42,12 @@ namespace
 	constexpr double NearFootShare = 0.95; // of how far the hips move in a lean
 	constexpr double FarFootShare = 0.35;
 	constexpr double SideStepLift = 7.0;
+	constexpr double LowStride = 0.65;      // crouched steps are shorter, and quicker for it
+	constexpr double LowStepLift = 0.5;
+	constexpr double StepOut = 12.0;       // of each foot from the middle
+	constexpr double WalkRise = 12.0;      // the walk clips hold the hips lower, and the knees need room over the ground
+	constexpr double DuckWalkRise = 4.0;   // walking while ducked, the hips rise even more
+	constexpr double WalkBend = 9.0;       // and the back bends more to keep the head down
 
 	void BlendPose(FCompactPose& Pose, const FCompactPose& Over, float Weight)
 	{
@@ -338,7 +344,7 @@ void UClipAnimInstance::PlayStrides(TConstArrayView<TObjectPtr<UAnimSequence>> W
 		State.Strides.Add({ Each->Key, Shape, Each->Value });
 	}
 	State.StrideWeight = FMath::FInterpConstantTo(State.StrideWeight, 1.0f, DeltaSeconds, 6.0f);
-	WalkOn(StepsPerSecond / FMath::Max(Total, 0.01f) * DeltaSeconds);
+	WalkOn(StepsPerSecond / FMath::Max(Total, 0.01f) / FMath::Lerp(1.0, LowStride, static_cast<double>(State.Stance.Crouch)) * DeltaSeconds);
 }
 
 void UClipAnimInstance::PlayTurn(const UAnimSequence* Clip, float Weight, float StepsPerSecond, float DeltaSeconds)
@@ -527,7 +533,9 @@ void FClipAnimProxy::HoldStance(FCompactPose& Pose) const
 	FTransform Hips = Pose[Pelvis] * Below;
 	Hips.SetRotation(Tilt * Hips.GetRotation());
 	const FVector Aside = FVector::XAxisVector * -Held.HipsSide();
-	const double Drop = Held.CrouchDrop * Held.Crouch + DuckDrop * Held.Duck + Held.LeanDrop * FMath::Abs(Held.Lean);
+	const double LowWalk = Held.Crouch * State.StrideWeight;
+	const double DuckWalk = LowWalk * Held.Duck;
+	const double Drop = -(WalkRise * LowWalk + DuckWalkRise * DuckWalk) + Held.CrouchDrop * Held.Crouch + DuckDrop * Held.Duck + Held.LeanDrop * FMath::Abs(Held.Lean);
 	Hips.AddToTranslation(Ahead * -HipsBack * Held.Crouch + Aside + FVector::ZAxisVector * -Drop);
 	Pose[Pelvis] = Hips.GetRelativeTransform(Below);
 	TurnBone(Pose, SpineBone, Tilt.Inverse());
@@ -537,15 +545,16 @@ void FClipAnimProxy::HoldStance(FCompactPose& Pose) const
 	const FVector Barrel(0.0, FMath::Cos(Pitch), FMath::Sin(Pitch));
 	for (const FSpinePart& Part : LeanParts)
 	{
-		const FQuat Duck(FVector::XAxisVector, FMath::DegreesToRadians(-DuckBend * Held.Duck * Part.Share));
+		const FQuat Duck(FVector::XAxisVector, FMath::DegreesToRadians(-(DuckBend * Held.Duck + WalkBend * DuckWalk) * Part.Share));
 		const FQuat Lean(Barrel, FMath::DegreesToRadians(-LeanTilt * Held.Lean * Part.Share));
 		TurnBone(Pose, Part.Bone, Lean * Duck);
 	}
-	TurnBone(Pose, NeckBone, FQuat(Barrel, FMath::DegreesToRadians(LeanTilt * LevelHead * Held.Lean)) * FQuat(FVector::XAxisVector, FMath::DegreesToRadians(DuckLook * Held.Duck)));
+	TurnBone(Pose, NeckBone, FQuat(Barrel, FMath::DegreesToRadians(LeanTilt * LevelHead * Held.Lean)) * FQuat(FVector::XAxisVector, FMath::DegreesToRadians(DuckLook * Held.Duck + WalkBend * DuckWalk)));
 
 	// The feet stay on the ground and the knees bend. Standing still, one foot moves back and rises onto its toes.
 	// A lean is a step to the side with the nearer foot.
 	const double Still = Held.Crouch * (1.0 - State.StrideWeight);
+	const double Stride = FMath::Lerp(1.0, LowStride, LowWalk);
 	const double SideStep = 4.0 * FMath::Abs(Held.Lean) * (1.0 - FMath::Abs(Held.Lean)) * SideStepLift * (1.0 - State.StrideWeight);
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
@@ -558,10 +567,14 @@ void FClipAnimProxy::HoldStance(FCompactPose& Pose) const
 		FTransform Foot = Stands[Side];
 		Foot.SetLocation(Toes[Side] + Heel.RotateVector(Foot.GetLocation() - Toes[Side])
 			+ (Ahead * FMath::Lerp(StepApart, -StepApart, Behind) + Out * StepWide) * Still
+			+ (Ahead * FVector::DotProduct(Toes[Side], Ahead) + Out * (FVector::DotProduct(Toes[Side], Out) - StepOut)) * (Stride - 1.0)
+			- FVector::ZAxisVector * (FMath::Max(Toes[Side].Z, 0.0) * (1.0 - LowStepLift) * LowWalk)
 			+ Aside * Share + FVector::ZAxisVector * (bNear ? SideStep : 0.0));
 		Foot.SetRotation(Heel * Foot.GetRotation());
 		const FVector Hip = InModel(Pose, Pose.GetParentBoneIndex(Pose.GetParentBoneIndex(Feet[Side]))).GetLocation();
-		const FVector Knee = FMath::Lerp(Knees[Side], (Ahead + Out * KneesOut).GetSafeNormal(), static_cast<double>(Held.Crouch));
+		// The knee points ahead of a leg that hangs down, and turns with the leg. With the foot far behind it points at the ground.
+		const FQuat Leg = FQuat::FindBetweenNormals(-FVector::ZAxisVector, (Foot.GetLocation() - Hip).GetSafeNormal());
+		const FVector Knee = FMath::Lerp(Knees[Side], Leg.RotateVector((Ahead + Out * KneesOut).GetSafeNormal()), static_cast<double>(Held.Crouch));
 		BendLimb(Pose, Feet[Side], Foot, (Hip + Foot.GetLocation()) * 0.5 + Knee * 100.0);
 		TurnBone(Pose, Side == 0 ? TEXT("ball_l") : TEXT("ball_r"), Heel.Inverse()); // the toes stay flat
 	}

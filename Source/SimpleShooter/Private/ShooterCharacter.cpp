@@ -30,8 +30,8 @@ namespace
 	constexpr double LoudLandingSpeed = 900.0;
 
 	constexpr float CrouchedHalfHeight = 56.0f;  // lower than a crate
-	constexpr float StanceSpeed = 13.0f;
-	constexpr float DyingStanceSpeed = 4.0f;     // the fall takes over
+	constexpr float StanceSeconds = 0.1f;        // of easing in and out
+	constexpr float DyingStanceSeconds = 0.3f;   // the fall takes over
 	constexpr double CameraHeight = 96.0;        // of the arm, over the feet
 	constexpr double CameraCrouchDrop = 28.0;
 	constexpr double CoverReach = 150.0;
@@ -176,10 +176,10 @@ void AShooterCharacter::UpdateStance(float DeltaSeconds)
 		Wanted.Crouch = bUp && !bPeeking ? ShooterRules::Stance::CrouchToShootOver(MeasureCover()) : 1.0f;
 		Wanted.Duck = bUp || bPeeking ? 0.0f : 1.0f;
 	}
-	const float Speed = Health->IsAlive() ? StanceSpeed : DyingStanceSpeed;
-	Stance.Crouch = FMath::FInterpTo(Stance.Crouch, Wanted.Crouch, DeltaSeconds, Speed);
-	Stance.Duck = FMath::FInterpTo(Stance.Duck, Wanted.Duck, DeltaSeconds, Speed);
-	Stance.Lean = FMath::FInterpTo(Stance.Lean, Wanted.Lean, DeltaSeconds, Speed);
+	const float Seconds = Health->IsAlive() ? StanceSeconds : DyingStanceSeconds;
+	FMath::CriticallyDampedSmoothing(Stance.Crouch, StanceSpeed.Crouch, Wanted.Crouch, 0.0f, DeltaSeconds, Seconds);
+	FMath::CriticallyDampedSmoothing(Stance.Duck, StanceSpeed.Duck, Wanted.Duck, 0.0f, DeltaSeconds, Seconds);
+	FMath::CriticallyDampedSmoothing(Stance.Lean, StanceSpeed.Lean, Wanted.Lean, 0.0f, DeltaSeconds, Seconds);
 	PlaceParts();
 }
 
@@ -206,6 +206,7 @@ void AShooterCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHe
 void AShooterCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
 {
 	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	GetMesh()->UpdateComponentToWorld(); // the engine only writes the new height down, and the dead no longer move
 	PlaceParts();
 }
 
@@ -445,6 +446,7 @@ void AShooterCharacter::DropControls()
 	StopJumping();
 	StopPeek();
 	bWantsLow = false;
+	UnCrouch();
 	if (GetCharacterMovement()->IsCrouching())
 	{
 		GetCharacterMovement()->UnCrouch(); // now, because a film measures from the feet and the dead no longer move
