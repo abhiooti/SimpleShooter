@@ -12,6 +12,7 @@
 namespace
 {
 	const FLinearColor Pale(0.92f, 0.94f, 0.9f, 1.0f);
+	const FLinearColor Quiet(0.62f, 0.64f, 0.61f, 1.0f); // for small words. Not see-through, or their own shadow makes them muddy
 	const FLinearColor Alarm(0.95f, 0.13f, 0.07f, 1.0f);
 	constexpr float Edge = 52.0f; // from the border of the screen, for one that is 1080 pixels high
 	constexpr float LowHealth = 0.3f;
@@ -128,7 +129,7 @@ void AShooterHUD::DrawAmmo(const AShooterCharacter& Player, const ACinematicDire
 	const int32 Loaded = Gun.GetLoadedAmmo();
 	const bool bFew = Loaded <= FewRounds;
 
-	Director.DrawTitle(*this, FString::Printf(TEXT("/ %d"), Gun.GetReserveAmmo()), Pale.CopyWithNewOpacity(0.65f), Right, Bottom - 26.0f * Unit, 26.0f * Unit, 1.0f);
+	Director.DrawTitle(*this, FString::Printf(TEXT("/ %d"), Gun.GetReserveAmmo()), Quiet, Right, Bottom - 26.0f * Unit, 26.0f * Unit, 1.0f);
 	Director.DrawTitle(*this, FString::FromInt(Loaded), bFew ? Alarm : Pale, Right - 78.0f * Unit, Bottom - 34.0f * Unit, 54.0f * Unit, 1.0f);
 
 	const float Width = 190.0f * Unit;
@@ -147,8 +148,8 @@ void AShooterHUD::DrawMatch(const AShooterGameMode& GameMode, const ACinematicDi
 	const float Unit = Canvas->ClipY / 1080.0f;
 	const float Left = Edge * Unit;
 	Director.DrawTitle(*this, FString::Printf(TEXT("WAVE %d"), GameMode.GetWave()), Pale, Left, Edge * Unit, 26.0f * Unit, 0.0f);
-	Director.DrawTitle(*this, FString::Printf(TEXT("%d hostile"), GameMode.GetEnemiesLeft()), Pale.CopyWithNewOpacity(0.7f), Left, (Edge + 28.0f) * Unit, 18.0f * Unit, 0.0f);
-	Director.DrawTitle(*this, FString::Printf(TEXT("%06d"), GameMode.GetScore()), Pale.CopyWithNewOpacity(0.8f), Canvas->ClipX - Left, Edge * Unit, 24.0f * Unit, 1.0f);
+	Director.DrawTitle(*this, FString::Printf(TEXT("%d hostile"), GameMode.GetEnemiesLeft()), Quiet, Left, (Edge + 30.0f) * Unit, 21.0f * Unit, 0.0f);
+	Director.DrawTitle(*this, FString::Printf(TEXT("%06d"), GameMode.GetScore()), Pale, Canvas->ClipX - Left, Edge * Unit, 24.0f * Unit, 1.0f);
 }
 
 void AShooterHUD::DrawHurt(float Strength)
@@ -159,11 +160,11 @@ void AShooterHUD::DrawHurt(float Strength)
 	}
 	const float Width = Canvas->ClipX;
 	const float Height = Canvas->ClipY;
-	const float Step = Height * 0.007f;
+	const float Step = FMath::Max(FMath::RoundToFloat(Height * 0.007f), 1.0f); // whole pixels, or the seams show as stripes
 	for (int32 Index = 0; Index < HurtSteps; ++Index) // thin frames inside each other, fainter towards the middle
 	{
 		const float Inside = Index * Step;
-		const FLinearColor Color(0.42f, 0.0f, 0.0f, 0.5f * Strength * FMath::Square(1.0f - static_cast<float>(Index) / HurtSteps));
+		const FLinearColor Color(0.3f, 0.0f, 0.0f, 0.45f * Strength * FMath::Square(1.0f - static_cast<float>(Index) / HurtSteps));
 		DrawRect(Color, Inside, Inside, Width - 2.0f * Inside, Step);
 		DrawRect(Color, Inside, Height - Inside - Step, Width - 2.0f * Inside, Step);
 		DrawRect(Color, Inside, Inside + Step, Step, Height - 2.0f * (Inside + Step));
