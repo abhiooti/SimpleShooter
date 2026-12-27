@@ -86,6 +86,7 @@ void AShooterCharacter::Tick(float DeltaSeconds)
 	const float TargetLength = bAiming ? AimArmLength : HipArmLength;
 	CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, TargetLength, DeltaSeconds, AimZoomSpeed);
 	UpdateRecoil(DeltaSeconds);
+	HideFromCloseCamera();
 	if (bStrolling)
 	{
 		AddMovementInput(GetActorForwardVector(), 1.0f, true); // films switch off the player's own input
@@ -134,6 +135,17 @@ void AShooterCharacter::UpdateRecoil(float DeltaSeconds)
 	KickSpeed += (Kick * -260.0 + KickSpeed * -24.0) * DeltaSeconds;
 	Kick += KickSpeed * DeltaSeconds;
 	Camera->SetRelativeRotation(Kick);
+}
+
+void AShooterCharacter::HideFromCloseCamera()
+{
+	const FVector Away = Camera->GetComponentLocation() - GetActorLocation();
+	const bool bClose = Away.Size2D() < 75.0 && FMath::Abs(Away.Z) < 130.0;
+	TInlineComponentArray<UMeshComponent*> Parts(this);
+	for (UMeshComponent* Part : Parts)
+	{
+		Part->SetOwnerNoSee(bClose); // the shadow stays, and films have a camera of their own
+	}
 }
 
 void AShooterCharacter::CreateInputActions()

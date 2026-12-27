@@ -28,6 +28,7 @@ public:
 	/** A quick tap still gets its shot, unless it has to stop at once. */
 	void StopFire(bool bAtOnce = false);
 	void Reload();
+	void Resupply() { Magazine.Resupply(); }
 	void SetAiming(bool bNewAiming) { bAiming = bNewAiming; }
 
 	/** Keeps the rifle up between two bursts. */

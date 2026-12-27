@@ -102,7 +102,7 @@ void AShooterGameMode::PlayIntro(AShooterCharacter& Player)
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
 		const double Side = Index - (Count - 1) * 0.5;
-		const FVector Place = Player.GetActorLocation() + Forward * (1750.0 + 110.0 * FMath::Abs(Side)) + Right * Side * 210.0;
+		const FVector Place = Player.GetActorLocation() + Forward * (1750.0 + 110.0 * FMath::Abs(Side)) + Right * (Side * 200.0 - 140.0); // left of the middle, because a container stands on the right
 		if (AShooterEnemy* Enemy = SpawnEnemy(Place, Player.GetActorRotation().Yaw + 180.0))
 		{
 			IntroEnemies.Add(Enemy);
@@ -342,6 +342,7 @@ void AShooterGameMode::StartNextWave()
 
 	++Wave;
 	WaveStartTime = GetWorld()->GetTimeSeconds();
+	Player->GetWeapon()->Resupply();
 	GameSounds::Play(this, TEXT("Wave"));
 	const int32 Wanted = ShooterRules::EnemiesInWave(Wave);
 	for (int32 Index = 0; Index < Wanted; ++Index)

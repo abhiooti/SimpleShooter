@@ -58,6 +58,12 @@ namespace ShooterRules
 			Loaded += Moved;
 			Reserve -= Moved;
 		}
+
+		/** Fills the bag, not the gun. Without it five waves need more bullets than there are. */
+		void Resupply()
+		{
+			Reserve = std::max(Reserve, 3 * Capacity);
+		}
 	};
 
 	/** Each shot widens the cone, and it closes again over time. Angles are in degrees. */

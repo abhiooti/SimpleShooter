@@ -52,6 +52,13 @@ static void TestMagazine()
 	CHECK(Gun.Loaded == 15 && Gun.Reserve == 0);
 	CHECK(!Gun.CanReload());
 
+	Gun.Resupply();
+	CHECK(Gun.Loaded == 15 && Gun.Reserve == 90); // the bag, not the gun
+	Gun.Reserve = 120;
+	Gun.Resupply();
+	CHECK(Gun.Reserve == 120); // never takes any away
+	Gun.Reserve = 0;
+
 	Gun.bInfiniteReserve = true;
 	CHECK(Gun.CanReload());
 	Gun.Reload();

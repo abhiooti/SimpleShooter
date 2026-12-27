@@ -83,6 +83,9 @@ private:
 	void UpdateMoveSpeed();
 	void UpdateRecoil(float DeltaSeconds);
 
+	/** With the back to a wall the camera would end up inside the body. */
+	void HideFromCloseCamera();
+
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
 	void StartAim();
