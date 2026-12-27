@@ -22,7 +22,7 @@ namespace
 	const TCHAR* AgainOption = TEXT("Again");
 	const FVector HoverHeight(0.0, 0.0, 960.0); // of the ship over the soldier's feet
 	const FVector HatchHeight(0.0, 0.0, 690.0); // where the soldier leaves it
-	const FVector HandsOnRope(26.0, 0.0, 0.0);  // in front of the soldier while sliding down
+	const FVector HandsOnRope(11.0, 0.0, 0.0);  // in front of the soldier while sliding down
 	constexpr double CalmSeconds = 2.5;         // at the start, to find out where everybody is
 
 	FVector FeetOf(const ACharacter& Character)
@@ -272,6 +272,7 @@ void AShooterGameMode::PlayWin(AShooterCharacter& Player, const AActor* LastEnem
 		Soldier->Face(Stage.Rotator().Yaw);
 		Soldier->GetWeapon()->Lower(); // it is over
 		Soldier->Stroll(true);
+		CharacterArt::PlayScene(*Soldier, TEXT("Unarmed/Walk/MF_Unarmed_Walk_Fwd"), true, 0.0f); // the walk with a rifle has it at the shoulder
 	} });
 	AllClear.Cues.Add({ 1.0f, [this, Stage]
 	{
