@@ -27,7 +27,7 @@
 namespace
 {
 	constexpr float StrollSpeed = 170.0f;
-	constexpr double HardLandingSpeed = 900.0;
+	constexpr double LoudLandingSpeed = 900.0;
 }
 
 AShooterCharacter::AShooterCharacter()
@@ -105,7 +105,7 @@ void AShooterCharacter::Face(double Yaw)
 void AShooterCharacter::Landed(const FHitResult& Hit)
 {
 	Super::Landed(Hit);
-	if (-GetCharacterMovement()->Velocity.Z < HardLandingSpeed)
+	if (-GetCharacterMovement()->Velocity.Z < LoudLandingSpeed)
 	{
 		return;
 	}
@@ -327,5 +327,6 @@ void AShooterCharacter::RestartMatch()
 void AShooterCharacter::HandleDeath(AActor* Victim, AController* Killer)
 {
 	DropControls();
+	CharacterArt::Fall(*this, Killer);
 	GetCharacterMovement()->DisableMovement();
 }

@@ -120,7 +120,8 @@ def build_level(props):
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     if assets.does_asset_exist(MAP):
         levels.load_level(MAP)
-        actors.destroy_actors([actor for actor in actors.get_all_level_actors() if not isinstance(actor, (unreal.WorldSettings, unreal.Brush))])
+        # Volumes are brushes too, but only the level's own brush has to stay.
+        actors.destroy_actors([actor for actor in actors.get_all_level_actors() if isinstance(actor, unreal.Volume) or not isinstance(actor, (unreal.WorldSettings, unreal.Brush))])
     else:
         levels.new_level(MAP)
 
@@ -181,6 +182,7 @@ def build_level(props):
         ("scene_fringe_intensity", 0.2),
         ("film_grain_intensity", 0.12),
         ("motion_blur_amount", 0.35),
+        ("local_exposure_shadow_contrast_scale", 0.7),  # opens the shade like an eye does, without touching the sunny side
         ("color_saturation", grade(1.0, 1.0, 1.0, 0.92)),
         ("color_contrast", grade(1.0, 1.0, 1.0, 1.06)),
         ("color_gain_shadows", grade(0.95, 1.0, 1.06, 1.0)),

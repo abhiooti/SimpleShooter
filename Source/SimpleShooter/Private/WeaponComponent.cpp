@@ -224,9 +224,10 @@ void UWeaponComponent::DamageTarget(const FHitResult& Hit, const FVector& ShotDi
 
 	const float Damage = ShooterRules::DamageAtDistance(BaseDamage, MinDamage, FalloffStart, FalloffEnd, Hit.Distance);
 	UGameplayStatics::ApplyPointDamage(Target, Damage, ShotDirection, Hit, Shooter.GetController(), &Shooter, UDamageType::StaticClass());
-	if (ACharacter* Victim = Cast<ACharacter>(Target))
+	ACharacter* Victim = Cast<ACharacter>(Target);
+	if (Victim && TargetHealth->IsAlive())
 	{
-		CharacterArt::TakeHit(*Victim, ShotDirection, Damage >= HardHitDamage, !TargetHealth->IsAlive());
+		CharacterArt::TakeHit(*Victim, ShotDirection, Damage >= HardHitDamage);
 	}
 	OnHitTarget.Broadcast(!TargetHealth->IsAlive());
 }

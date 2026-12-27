@@ -66,9 +66,6 @@ private:
 	void PlayWin(AShooterCharacter& Player, const AActor* LastEnemy);
 	void PlayLoss(AShooterCharacter& Player);
 
-	/** The way with the most room to walk, starting from where the character looks. */
-	double FindOpenWay(const AShooterCharacter& Player) const;
-
 	void StartNextWave();
 	bool FindSpawnPoint(const APawn& Player, FVector& OutLocation) const;
 	AShooterEnemy* SpawnEnemy(const FVector& Location, double Yaw);

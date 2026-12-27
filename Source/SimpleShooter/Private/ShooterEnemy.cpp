@@ -12,7 +12,7 @@
 
 namespace
 {
-	const FLinearColor Armour(0.09f, 0.012f, 0.01f); // dark red, so that nobody mistakes them for the player
+	const FLinearColor Armour(0.26f, 0.03f, 0.022f); // dark red, so that nobody mistakes them for the player
 	constexpr float LightsOnArmour = 6.0f;
 	constexpr float LieSeconds = 14.0f;
 }
@@ -91,6 +91,7 @@ void AShooterEnemy::HandleDeath(AActor* Victim, AController* Killer)
 {
 	Weapon->StopFire(true);
 	SetActorTickEnabled(false);
+	CharacterArt::Fall(*this, Killer);
 	DetachFromControllerPendingDestroy();
 	GetCharacterMovement()->DisableMovement();
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision); // the body itself falls to the ground

@@ -3,7 +3,11 @@
 #include "CineCameraActor.h"
 #include "CineCameraComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
 #include "Engine/Font.h"
+#include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/HUD.h"
@@ -19,6 +23,9 @@ namespace
 	constexpr float FirstSkipSeconds = 0.8f;
 	constexpr double ViewWidth = 130.0;    // cm to each side of the target that should be in the picture
 	constexpr float FillIntensity = 2500.0f;
+	constexpr double FillDistance = 320.0; // from what the camera looks at, however far away the camera is
+	constexpr float BodySpeed = 5.0f;      // how fast the camera follows a falling body
+	constexpr float TrackSpeed = 11.0f;    // and a jump
 
 	/** Where the camera is at this part of the shot, from 0 to 1, seen from the ground under its target. */
 	FVector PlaceAt(const FCameraShot& Shot, double Part)
@@ -33,6 +40,19 @@ namespace
 			Place = FVector(FMath::Cos(Angle) * Distance, FMath::Sin(Angle) * Distance, Place.Z);
 		}
 		return Place;
+	}
+
+	FVector FindFeet(const FCameraShot& Shot, const ACharacter& Around)
+	{
+		FVector Feet = Around.GetActorLocation() - FVector(0.0, 0.0, Around.GetDefaultHalfHeight());
+		const FName Hips(TEXT("pelvis"));
+		if (Shot.bFollowBody && Around.GetMesh() && Around.GetMesh()->GetBoneIndex(Hips) != INDEX_NONE)
+		{
+			const FVector Body = Around.GetMesh()->GetBoneLocation(Hips);
+			Feet.X = Body.X;
+			Feet.Y = Body.Y;
+		}
+		return Feet;
 	}
 }
 
@@ -111,28 +131,31 @@ void ACinematicDirector::StartShot(int32 Index)
 	ShotSeconds = 0.0f;
 	NextCue = 0;
 	const FCameraShot& Shot = Shots[Current];
+	SetGameSpeed(Shot.Speed);
+	RunCues(); // before the camera is placed, because a cue may move or turn the actors
+
 	const ACharacter* Around = Shot.Around.Get();
-	ShotFrame = Around ? FTransform(FRotator(0.0, Around->GetActorRotation().Yaw, 0.0)) : FTransform::Identity;
-	if (Around && Shot.bAnySide)
+	ShotFrame = FTransform::Identity;
+	Tracked = FVector::ZeroVector;
+	if (Around)
 	{
-		ShotFrame.SetLocation(Around->GetActorLocation() - FVector(0.0, 0.0, Around->GetDefaultHalfHeight()));
-		FTransform Mirrored = ShotFrame;
-		Mirrored.SetScale3D(FVector(1.0, -1.0, 1.0));
-		if (CountBlockedViews(Shot, Mirrored) < CountBlockedViews(Shot, ShotFrame))
+		const FVector Feet = FindFeet(Shot, *Around);
+		ShotFrame = FTransform(FRotator(0.0, Around->GetActorRotation().Yaw, 0.0), Feet);
+		if (Shot.bStay)
 		{
-			ShotFrame = Mirrored;
+			FHitResult Ground;
+			if (GetWorld()->LineTraceSingleByObjectType(Ground, Around->GetActorLocation(), Feet - FVector(0.0, 0.0, 5000.0), FCollisionObjectQueryParams(ECC_WorldStatic)))
+			{
+				ShotFrame.SetLocation(Ground.ImpactPoint);
+			}
+			Tracked = Shot.bTrack ? Feet - ShotFrame.GetLocation() : FVector::ZeroVector;
+		}
+		if (Shot.bAnySide)
+		{
+			PickFreeSide(Shot, *Around);
 		}
 	}
-	if (Around && Shot.bStay)
-	{
-		const FVector Place = Around->GetActorLocation();
-		FHitResult Ground;
-		GetWorld()->LineTraceSingleByObjectType(Ground, Place, Place - FVector(0.0, 0.0, 5000.0), FCollisionObjectQueryParams(ECC_WorldStatic));
-		ShotFrame.SetLocation(Ground.bBlockingHit ? Ground.ImpactPoint : Place - FVector(0.0, 0.0, Around->GetDefaultHalfHeight()));
-	}
-	SetGameSpeed(Shot.Speed);
-	RunCues();
-	PlaceCamera();
+	PlaceCamera(0.0f);
 
 	// Tells the renderer not to blend the new picture with the one before the cut.
 	if (const APlayerController* Player = UGameplayStatics::GetPlayerController(this, 0))
@@ -203,11 +226,38 @@ void ACinematicDirector::Tick(float DeltaSeconds)
 		StartShot(Current + 1);
 		return;
 	}
-	PlaceCamera();
+	PlaceCamera(RealSeconds);
 }
 
-int32 ACinematicDirector::CountBlockedViews(const FCameraShot& Shot, const FTransform& Frame) const
+void ACinematicDirector::PickFreeSide(const FCameraShot& Shot, const ACharacter& Around)
 {
+	const FTransform Planned = ShotFrame;
+	int32 Fewest = MAX_int32;
+	for (const double Turn : { 0.0, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 135.0, -135.0, 180.0 })
+	{
+		for (const double Side : { 1.0, -1.0 })
+		{
+			const FTransform Frame(FRotator(0.0, Planned.Rotator().Yaw + Turn, 0.0), Planned.GetLocation(), FVector(1.0, Side, 1.0));
+			const int32 Blocked = CountBlockedViews(Shot, Frame, Around);
+			if (Blocked < Fewest)
+			{
+				Fewest = Blocked;
+				ShotFrame = Frame;
+			}
+			if (Blocked == 0)
+			{
+				return;
+			}
+		}
+	}
+}
+
+int32 ACinematicDirector::CountBlockedViews(const FCameraShot& Shot, const FTransform& Frame, const ACharacter& Around) const
+{
+	// Walls, and everybody else who is still on their feet.
+	FCollisionObjectQueryParams Things(ECC_WorldStatic);
+	Things.AddObjectTypesToQuery(ECC_Pawn);
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(FilmView), false, &Around);
 	int32 Blocked = 0;
 	for (const double Part : { 0.0, 0.5, 1.0 })
 	{
@@ -217,29 +267,38 @@ int32 ACinematicDirector::CountBlockedViews(const FCameraShot& Shot, const FTran
 		for (const double Offset : { -1.0, 0.0, 1.0 })
 		{
 			FHitResult Hit;
-			Blocked += GetWorld()->LineTraceSingleByObjectType(Hit, Look + Side * Offset, Place, FCollisionObjectQueryParams(ECC_WorldStatic)) ? 1 : 0;
+			Blocked += GetWorld()->LineTraceSingleByObjectType(Hit, Look + Side * Offset, Place, Things, Params) ? 1 : 0;
 		}
+		Blocked += GetWorld()->OverlapAnyTestByObjectType(Place, FQuat::Identity, Things, FCollisionShape::MakeSphere(CameraRadius * 2.0f), Params) ? 3 : 0;
 	}
 	return Blocked;
 }
 
-void ACinematicDirector::PlaceCamera()
+void ACinematicDirector::PlaceCamera(float RealSeconds)
 {
 	const FCameraShot& Shot = Shots[Current];
 	const ACharacter* Around = Shot.Around.Get();
-	if (Around && !Shot.bStay)
+	if (Around)
 	{
-		ShotFrame.SetLocation(Around->GetActorLocation() - FVector(0.0, 0.0, Around->GetDefaultHalfHeight()));
+		const FVector Feet = FindFeet(Shot, *Around);
+		if (Shot.bTrack)
+		{
+			Tracked = FMath::VInterpTo(Tracked, Feet - ShotFrame.GetLocation(), RealSeconds, TrackSpeed);
+		}
+		else if (!Shot.bStay)
+		{
+			ShotFrame.SetLocation(Shot.bFollowBody ? FMath::VInterpTo(ShotFrame.GetLocation(), Feet, RealSeconds, BodySpeed) : Feet);
+		}
 	}
 
 	const float Part = FMath::Clamp(ShotSeconds / Shot.Seconds, 0.0f, 1.0f);
 	const float Eased = FMath::InterpEaseInOut(0.0f, 1.0f, Part, 1.4f);
-	const FVector Look = ShotFrame.TransformPosition(FMath::Lerp(Shot.LookFrom, Shot.LookTo, Eased));
+	const FVector Look = ShotFrame.TransformPosition(FMath::Lerp(Shot.LookFrom, Shot.LookTo, Eased)) + Tracked;
 	FVector Place = ShotFrame.TransformPosition(PlaceAt(Shot, Eased));
 
 	// A shot around a fighter can happen anywhere, so stop in front of walls.
 	FHitResult Hit;
-	if (Around && GetWorld()->SweepSingleByObjectType(Hit, Look, Place, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(CameraRadius)) && !Hit.bStartPenetrating)
+	if (Around && !Shot.bStay && GetWorld()->SweepSingleByObjectType(Hit, Look, Place, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(CameraRadius)) && !Hit.bStartPenetrating)
 	{
 		Place = Hit.Location;
 	}
@@ -255,7 +314,7 @@ void ACinematicDirector::PlaceCamera()
 	Turn += FRotator(Jolt * FMath::PerlinNoise1D(Clock * 24.0f), Jolt * FMath::PerlinNoise1D(Clock * 24.0f + 40.0f), Jolt * FMath::PerlinNoise1D(Clock * 24.0f + 80.0f));
 
 	Camera->SetActorLocationAndRotation(Place, Turn);
-	SetActorLocation(Place + Turn.RotateVector(FVector(0.0, 70.0, 50.0)));
+	SetActorLocation(Look + (Place - Look).GetClampedToMaxSize(FillDistance) + Turn.RotateVector(FVector(0.0, 70.0, 50.0)));
 	UCineCameraComponent* CameraLens = Camera->GetCineCameraComponent();
 	CameraLens->SetCurrentFocalLength(Lens);
 	CameraLens->FocusSettings.FocusMethod = ECameraFocusMethod::Manual;

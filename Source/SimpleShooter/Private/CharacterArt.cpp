@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/Controller.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "TimerManager.h"
 
@@ -15,7 +16,7 @@ namespace
 {
 	constexpr float LimpAfterSeconds = 0.38f; // the animation starts the fall and physics finishes it
 	constexpr float GroundAfterSeconds = 0.75f;
-	const FName Chest(TEXT("spine_03"));
+	const FName ChestBone(TEXT("spine_03"));
 
 	void GoLimp(ACharacter& Character, const FVector& Push)
 	{
@@ -25,7 +26,7 @@ namespace
 		Body->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 		Body->SetAllBodiesSimulatePhysics(true);
 		Body->WakeAllRigidBodies();
-		Body->AddImpulse(Push, Chest, true);
+		Body->AddImpulse(Push, ChestBone, true);
 	}
 }
 
@@ -61,27 +62,32 @@ void CharacterArt::Paint(ACharacter& Character, const FLinearColor& Color, float
 	}
 }
 
-void CharacterArt::TakeHit(ACharacter& Character, const FVector& Along, bool bHard, bool bKilled)
+void CharacterArt::TakeHit(ACharacter& Character, const FVector& Along, bool bHard)
 {
-	GameSounds::PlayAt(&Character, bKilled ? TEXT("Death") : TEXT("Hurt"), Character.GetPawnViewLocation());
+	GameSounds::PlayAt(&Character, TEXT("Hurt"), Character.GetPawnViewLocation());
+	if (UShooterAnimInstance* Body = Cast<UShooterAnimInstance>(Character.GetMesh()->GetAnimInstance()))
+	{
+		Body->Flinch(Along, bHard);
+	}
+}
+
+void CharacterArt::Fall(ACharacter& Character, const AController* Killer)
+{
+	GameSounds::PlayAt(&Character, TEXT("Death"), Character.GetPawnViewLocation());
 	UShooterAnimInstance* Body = Cast<UShooterAnimInstance>(Character.GetMesh()->GetAnimInstance());
 	if (!Body)
 	{
 		return;
 	}
-	if (!bKilled)
-	{
-		Body->Flinch(Along, bHard);
-		return;
-	}
-
+	const APawn* Shooter = Killer ? Killer->GetPawn() : nullptr;
+	const FVector Along = Shooter ? Character.GetActorLocation() - Shooter->GetActorLocation() : -Character.GetActorForwardVector();
 	Body->Die(Along);
 	FTimerHandle Limp, Ground;
 	const FVector Push = Along.GetSafeNormal2D() * 160.0 + Character.GetVelocity() * 0.5;
 	Character.GetWorldTimerManager().SetTimer(Limp, FTimerDelegate::CreateWeakLambda(&Character, [&Character, Push] { GoLimp(Character, Push); }), LimpAfterSeconds, false);
 	Character.GetWorldTimerManager().SetTimer(Ground, FTimerDelegate::CreateWeakLambda(&Character, [&Character]
 	{
-		GameSounds::PlayAt(&Character, TEXT("Fall"), Character.GetMesh()->GetBoneLocation(Chest));
+		GameSounds::PlayAt(&Character, TEXT("Fall"), Character.GetMesh()->GetBoneLocation(ChestBone));
 	}), GroundAfterSeconds, false);
 }
 

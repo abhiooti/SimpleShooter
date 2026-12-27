@@ -35,8 +35,10 @@ struct FCameraShot
 	FString Subtitle;
 	float Speed = 1.0f;      // of the game during this shot
 	bool bOrbit = false;     // swing around the target instead of moving in a straight line
-	bool bAnySide = false;   // may be mirrored left to right when something is in the way
+	bool bAnySide = false;   // may be mirrored or filmed from another direction when something is in the way
 	bool bStay = false;      // keep the camera where the target stood when the shot began, on the ground below it
+	bool bTrack = false;     // with bStay: the camera stays, but turns to keep the target in the picture
+	bool bFollowBody = false; // follow the hips and not the capsule, which stays behind when a body goes limp
 	bool bFadeIn = false;
 	bool bHold = false;      // stay on the last frame until the level restarts
 	TArray<FShotCue> Cues;   // in order of time
@@ -84,8 +86,9 @@ private:
 	void StartShot(int32 Index);
 	void Finish();
 	void RunCues();
-	void PlaceCamera();
-	int32 CountBlockedViews(const FCameraShot& Shot, const FTransform& Frame) const;
+	void PlaceCamera(float RealSeconds);
+	void PickFreeSide(const FCameraShot& Shot, const ACharacter& Around);
+	int32 CountBlockedViews(const FCameraShot& Shot, const FTransform& Frame, const ACharacter& Around) const;
 	void SetGameSpeed(float Speed);
 
 	UPROPERTY()
@@ -101,6 +104,7 @@ private:
 	TArray<FCameraShot> Shots;
 	TFunction<void()> OnFinished;
 	FTransform ShotFrame;
+	FVector Tracked = FVector::ZeroVector; // how far the target has moved away from the frame of a bTrack shot
 	int32 Current = INDEX_NONE;
 	float ShotSeconds = 0.0f;
 	float FilmSeconds = 0.0f;  // since Play

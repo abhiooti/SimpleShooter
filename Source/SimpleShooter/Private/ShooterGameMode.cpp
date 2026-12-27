@@ -117,12 +117,12 @@ void AShooterGameMode::PlayIntro(AShooterCharacter& Player)
 
 	FCameraShot& Arrival = Shots.AddDefaulted_GetRef();
 	Arrival.Around = Soldier;
-	Arrival.From = FVector(1500.0, 620.0, 260.0);
-	Arrival.To = FVector(1100.0, 420.0, 150.0);
-	Arrival.LookFrom = FVector(-600.0, -200.0, 1050.0);
-	Arrival.LookTo = FVector(0.0, 0.0, 780.0);
-	Arrival.LensFrom = 22.0f;
-	Arrival.LensTo = 26.0f;
+	Arrival.From = FVector(1350.0, -330.0, 190.0);
+	Arrival.To = FVector(1080.0, -250.0, 150.0);
+	Arrival.LookFrom = FVector(-900.0, -330.0, 900.0);
+	Arrival.LookTo = FVector(0.0, 0.0, 900.0);
+	Arrival.LensFrom = 20.0f;
+	Arrival.LensTo = 22.0f;
 	Arrival.Seconds = 4.0f;
 	Arrival.bFadeIn = true;
 	Arrival.Title = TEXT("THE OUTPOST");
@@ -130,14 +130,15 @@ void AShooterGameMode::PlayIntro(AShooterCharacter& Player)
 
 	FCameraShot& Landing = Shots.AddDefaulted_GetRef(); // a real fall, so the body and the dust move as they would in the game
 	Landing.Around = Soldier;
-	Landing.From = FVector(430.0, -190.0, 24.0);
-	Landing.To = FVector(370.0, -150.0, 34.0);
-	Landing.LookFrom = FVector(0.0, 0.0, 330.0);
-	Landing.LookTo = FVector(0.0, 0.0, 88.0);
-	Landing.LensFrom = 22.0f;
-	Landing.LensTo = 27.0f;
+	Landing.From = FVector(470.0, -200.0, 24.0);
+	Landing.To = FVector(400.0, -160.0, 34.0);
+	Landing.LookFrom = FVector(0.0, 0.0, 110.0);
+	Landing.LookTo = FVector(0.0, 0.0, 92.0);
+	Landing.LensFrom = 24.0f;
+	Landing.LensTo = 28.0f;
 	Landing.Seconds = 2.1f;
 	Landing.bStay = true;
+	Landing.bTrack = true;
 	Landing.Cues.Add({ 0.0f, [Soldier]
 	{
 		Soldier->SetActorLocation(Soldier->GetActorLocation() + HatchHeight);
@@ -231,46 +232,48 @@ void AShooterGameMode::PlayWin(AShooterCharacter& Player, const AActor* LastEnem
 	LastKill.Around = Cast<ACharacter>(LastEnemy);
 	LastKill.From = FVector(270.0, -310.0, 60.0);
 	LastKill.To = FVector(290.0, -120.0, 60.0);
-	LastKill.LookFrom = FVector(0.0, 0.0, 125.0);
-	LastKill.LookTo = FVector(-40.0, 0.0, 35.0);
+	LastKill.LookFrom = FVector(0.0, 0.0, 110.0);
+	LastKill.LookTo = FVector(0.0, 0.0, 25.0);
 	LastKill.LensFrom = 28.0f;
 	LastKill.LensTo = 32.0f;
 	LastKill.Seconds = 2.6f;
 	LastKill.bAnySide = true;
+	LastKill.bFollowBody = true;
 	LastKill.Speed = 0.4f;
+
+	// The rest is played where the match began, the one place that is always free and looks the same every time. The cut hides the jump.
+	const AActor* Start = FindPlayerStart(Player.GetController());
+	const FTransform Stage(FRotator(0.0, (Start ? Start : &Player)->GetActorRotation().Yaw, 0.0), (Start ? Start : &Player)->GetActorLocation());
 
 	FCameraShot& AllClear = Shots.AddDefaulted_GetRef(); // walks towards the camera while the ship comes in behind
 	AllClear.Around = Soldier;
-	AllClear.From = FVector(330.0, -150.0, 62.0);
-	AllClear.To = FVector(235.0, 70.0, 118.0);
-	AllClear.LookFrom = FVector(0.0, 0.0, 120.0);
-	AllClear.LookTo = FVector(0.0, 0.0, 146.0);
-	AllClear.LensFrom = 30.0f;
-	AllClear.LensTo = 38.0f;
+	AllClear.From = FVector(330.0, 150.0, 62.0);
+	AllClear.To = FVector(240.0, 60.0, 112.0);
+	AllClear.LookFrom = FVector(0.0, -20.0, 120.0);
+	AllClear.LookTo = FVector(0.0, -45.0, 150.0);
+	AllClear.LensFrom = 28.0f;
+	AllClear.LensTo = 34.0f;
 	AllClear.Seconds = 4.2f;
-	AllClear.Cues.Add({ 0.0f, [this, Soldier]
+	AllClear.Cues.Add({ 0.0f, [Soldier, Stage]
 	{
-		Soldier->Face(FindOpenWay(*Soldier));
+		Soldier->SetActorLocation(Stage.TransformPosition(FVector(-300.0, 0.0, 0.0)), false, nullptr, ETeleportType::TeleportPhysics);
+		Soldier->Face(Stage.Rotator().Yaw);
 		Soldier->Stroll(true);
 	} });
-	AllClear.Cues.Add({ 1.2f, [this, Soldier]
+	AllClear.Cues.Add({ 1.0f, [this, Stage]
 	{
-		const FVector Feet = FeetOf(*Soldier) + Soldier->GetActorForwardVector() * 480.0; // where the walk will end
-		const FVector Forward = Soldier->GetActorForwardVector();
-		const FVector Right = Soldier->GetActorRightVector();
-		ADropship::Spawn(*GetWorld(), Feet - Forward * 3200.0 + Right * 2600.0 + FVector(0.0, 0.0, 2300.0), Feet - Forward * 420.0 + FVector(0.0, 0.0, 720.0), Feet, 0.0f);
+		ADropship::Spawn(*GetWorld(), Stage.TransformPosition(FVector(-3400.0, -3600.0, 2400.0)), Stage.TransformPosition(FVector(-90.0, -880.0, 660.0)), Stage.GetLocation(), 0.0f);
 	} });
 
-	FCameraShot& RideHome = Shots.AddDefaulted_GetRef();
+	FCameraShot& RideHome = Shots.AddDefaulted_GetRef(); // the soldier on the left, the ship above, and room for the words
 	RideHome.Around = Soldier;
-	RideHome.From = FVector(430.0, -230.0, 28.0);
-	RideHome.To = FVector(520.0, -170.0, 34.0);
-	RideHome.LookFrom = FVector(-60.0, -150.0, 215.0); // the soldier stands beside the words
-	RideHome.LookTo = FVector(-60.0, -190.0, 275.0);
+	RideHome.From = FVector(330.0, 170.0, 44.0);
+	RideHome.To = FVector(420.0, 190.0, 40.0);
+	RideHome.LookFrom = FVector(0.0, -240.0, 195.0);
+	RideHome.LookTo = FVector(0.0, -330.0, 240.0);
 	RideHome.LensFrom = 22.0f;
 	RideHome.LensTo = 20.0f;
 	RideHome.Seconds = 8.0f;
-	RideHome.bAnySide = true;
 	RideHome.bHold = true;
 	RideHome.Cues.Add({ 0.0f, [Soldier]
 	{
@@ -288,50 +291,31 @@ void AShooterGameMode::PlayLoss(AShooterCharacter& Player)
 
 	FCameraShot& Falling = Shots.AddDefaulted_GetRef();
 	Falling.Around = &Player;
-	Falling.From = FVector(120.0, -290.0, 50.0);
-	Falling.To = FVector(-60.0, -300.0, 38.0);
+	Falling.From = FVector(150.0, -300.0, 60.0);
+	Falling.To = FVector(30.0, -330.0, 42.0);
 	Falling.LookFrom = FVector(0.0, 0.0, 105.0);
-	Falling.LookTo = FVector(-45.0, 0.0, 30.0);
+	Falling.LookTo = FVector(0.0, 0.0, 22.0);
 	Falling.LensFrom = 28.0f;
 	Falling.LensTo = 34.0f;
 	Falling.Seconds = 2.8f;
 	Falling.bAnySide = true;
+	Falling.bFollowBody = true;
 	Falling.Speed = 0.45f;
 
 	FCameraShot& Alone = Shots.AddDefaulted_GetRef(); // rises away from the body
 	Alone.Around = &Player;
-	Alone.From = FVector(130.0, 60.0, 220.0);
-	Alone.To = FVector(60.0, 120.0, 900.0);
-	Alone.LookFrom = FVector(-60.0, 0.0, 10.0);
-	Alone.LookTo = FVector(-40.0, 0.0, 10.0);
+	Alone.From = FVector(-190.0, 50.0, 370.0);
+	Alone.To = FVector(-260.0, 70.0, 820.0);
+	Alone.LookFrom = FVector(-40.0, 0.0, 10.0); // the body lies above the words
+	Alone.LookTo = FVector(-95.0, 0.0, 10.0);
 	Alone.LensFrom = 28.0f;
 	Alone.LensTo = 24.0f;
 	Alone.Seconds = 12.0f;
 	Alone.bAnySide = true;
+	Alone.bFollowBody = true;
 	Alone.bHold = true;
 
 	Director->Play(MoveTemp(Shots));
-}
-
-double AShooterGameMode::FindOpenWay(const AShooterCharacter& Player) const
-{
-	constexpr double Wanted = 900.0;
-	const FVector Start = Player.GetActorLocation();
-	double Best = 0.0;
-	double BestYaw = Player.GetActorRotation().Yaw;
-	for (const double Turn : { 0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0 })
-	{
-		const double Yaw = Player.GetActorRotation().Yaw + Turn;
-		FHitResult Hit;
-		const bool bBlocked = GetWorld()->SweepSingleByObjectType(Hit, Start, Start + FRotator(0.0, Yaw, 0.0).Vector() * Wanted, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(60.0f));
-		const double Room = bBlocked ? Hit.Distance : Wanted;
-		if (Room > Best)
-		{
-			Best = Room;
-			BestYaw = Yaw;
-		}
-	}
-	return BestYaw;
 }
 
 void AShooterGameMode::StartNextWave()

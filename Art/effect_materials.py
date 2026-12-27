@@ -70,7 +70,7 @@ float4 Strip = Texture2DSample(Film, FilmSampler, Place);
 # Red is how dark it is, green is the torn rim, blue is dust.
 HOLE = """
 Rough = 0.8;
-return float4(lerp(Strip.b * float3(0.3, 0.28, 0.26) + Strip.g * 0.4, 0.01, Strip.r), Strip.a);
+return float4(lerp(Strip.b * float3(0.17, 0.16, 0.15) + Strip.g * 0.07, 0.01, Strip.r), Strip.a);
 """
 
 SPLAT = """
@@ -215,8 +215,8 @@ def glow_master(name, code, size, film=None):
 def mark_master(name, code, picture):
     """A mark on a wall or the ground. The picture holds four of them, and Cell picks one."""
     material = new_material(name)
+    material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)  # first, because the decal domain refuses the usual one
     material.set_editor_property("material_domain", unreal.MaterialDomain.MD_DEFERRED_DECAL)
-    material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
     graph = Graph(material)
     look = graph.code(MARK + code, 4, ["Rough"], Now=graph.node("TextureCoordinate"), Cell=graph.number("Cell", 0.0), Film=graph.film("Film", picture))
     graph.output(graph.part(look, "rgb"), Property.MP_BASE_COLOR)
@@ -237,6 +237,7 @@ def import_textures(folder):
         if not texture:
             raise RuntimeError(f"Could not import {file}")
         texture.set_editor_property("srgb", False)
+        texture.set_editor_property("never_stream", True)  # an effect is over before a sharper copy would arrive
         texture.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_BC7)
         textures[file.stem[2:]] = texture
     return textures
@@ -254,7 +255,7 @@ def make(folder):
 
     for name, picture, code, colour, contrast in (
         ("Smoke", "Smoke", SMOKE, (0.5, 0.5, 0.52), 0.85),
-        ("DustPuff", "Dust", SMOKE, (0.4, 0.35, 0.3), 0.85),
+        ("DustPuff", "Dust", SMOKE, (0.66, 0.63, 0.59), 0.6),
         ("BloodMist", "Smoke", SMOKE, (0.2, 0.012, 0.01), 0.7),
         ("Chip", "Chips", SMOKE, (0.3, 0.29, 0.28), 1.0),
         ("Blast", "Blast", BLAST, (0.18, 0.17, 0.165), 0.9),

@@ -18,7 +18,7 @@ namespace
 	constexpr int32 MaxCasings = 60;
 	constexpr int32 MaxLights = 6;
 	constexpr int32 MaxMarks = 70;
-	constexpr double Gravity = 980.0;
+	constexpr double FallAcceleration = 980.0;
 	constexpr double TracerSpeed = 42000.0; // cm/s. Slower than a real bullet, or no frame would ever show it
 	constexpr float CasingSeconds = 12.0f;
 
@@ -187,7 +187,7 @@ void ABattleEffects::ShowShot(const FVector& Muzzle, const FVector& Along)
 		FSprite Spark;
 		Spark.At = Muzzle;
 		Spark.Velocity = Scatter(Along, 16.0) * FMath::FRandRange(700.0, 1900.0);
-		Spark.Gravity = Gravity;
+		Spark.Gravity = FallAcceleration;
 		Spark.Drag = 6.0;
 		Spark.Size = Spark.EndSize = FVector2D(0.5, 0.5);
 		Spark.Stretch = 0.012f;
@@ -241,7 +241,7 @@ void ABattleEffects::UpdateCasings(float DeltaSeconds)
 		const bool bLying = Casing.Bounces > 3;
 		if (Casing.Age < CasingSeconds && !bLying)
 		{
-			Casing.Velocity.Z -= Gravity * DeltaSeconds;
+			Casing.Velocity.Z -= FallAcceleration * DeltaSeconds;
 			Casing.At += Casing.Velocity * DeltaSeconds;
 			Casing.Turn += Casing.Spin * DeltaSeconds;
 			if (Casing.At.Z < Casing.Floor && Casing.Velocity.Z < 0.0)
@@ -327,7 +327,7 @@ void ABattleEffects::HitBody(const FHitResult& Hit, const FVector& Along)
 		FSprite Drop;
 		Drop.At = At + Along * 14.0;
 		Drop.Velocity = Scatter(FMath::RandHelper(4) == 0 ? -Along : Along, 32.0) * FMath::FRandRange(120.0, 520.0) + FVector(0.0, 0.0, 70.0);
-		Drop.Gravity = Gravity;
+		Drop.Gravity = FallAcceleration;
 		Drop.Drag = 0.6;
 		const double Thick = FMath::FRandRange(0.35, 1.1);
 		Drop.Size = Drop.EndSize = FVector2D(Thick, Thick * 1.3);
@@ -358,7 +358,7 @@ void ABattleEffects::HitSteel(const FHitResult& Hit, const FVector& Along)
 		Spark.At = At + Hit.ImpactNormal;
 		// Most are slow and a few are very fast, as when real steel is struck.
 		Spark.Velocity = Scatter(Away, 48.0) * (110.0 + 1100.0 * FMath::Pow(FMath::FRand(), 2.5));
-		Spark.Gravity = Gravity;
+		Spark.Gravity = FallAcceleration;
 		Spark.Drag = 1.6;
 		Spark.Bounce = 0.4;
 		Spark.Floor = At.Z - 400.0;
@@ -428,7 +428,7 @@ void ABattleEffects::HitStone(const FHitResult& Hit)
 		FSprite Chip;
 		Chip.At = At + Hit.ImpactNormal * 2.0;
 		Chip.Velocity = Scatter(Hit.ImpactNormal, 42.0) * FMath::FRandRange(90.0, 420.0);
-		Chip.Gravity = Gravity;
+		Chip.Gravity = FallAcceleration;
 		Chip.Bounce = 0.3;
 		Chip.Floor = At.Z - (Hit.ImpactNormal.Z > 0.7 ? 0.0 : 300.0);
 		Chip.Size = Chip.EndSize = FVector2D(0.6 + 2.6 * FMath::Pow(FMath::FRand(), 3.0));
