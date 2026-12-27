@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 
 namespace ShooterRules
 {
@@ -63,6 +64,36 @@ namespace ShooterRules
 		void Resupply()
 		{
 			Reserve = std::max(Reserve, 3 * Capacity);
+		}
+	};
+
+	/** How the player's body is held. Heights are in cm over the feet, and sideways is to the right. */
+	struct Stance
+	{
+		float Crouch = 0.0f; // 0 stands, and 1 is all the way down
+		float Duck = 0.0f;   // 1 pulls the head in, which only works while the rifle is down
+		float Lean = 0.0f;   // from -1 on the left to 1 on the right
+
+		static constexpr float StandingBarrel = 150.0f;
+		static constexpr float CrouchDrop = 46.0f;
+		static constexpr float LeanDrop = 8.0f;         // the legs are apart
+		static constexpr float BarrelClearance = 12.0f; // over the edge of the cover
+
+		float BarrelHeight() const { return StandingBarrel - CrouchDrop * Crouch - LeanDrop * std::fabs(Lean); }
+		float ChestHeight() const { return 132.0f - CrouchDrop * Crouch - 12.0f * Duck - LeanDrop * std::fabs(Lean); }
+		float HeadHeight() const { return 168.0f - CrouchDrop * Crouch - 20.0f * Duck - LeanDrop * std::fabs(Lean); }
+
+		/** The rifle is at the right shoulder, so a lean to the left has to go further for the barrel to get around a corner. */
+		float HipsSide() const { return (Lean > 0.0f ? 26.0f : 44.0f) * Lean; }
+		float ChestSide() const { return HipsSide() + 12.0f * Lean; }
+		float HeadSide() const { return HipsSide() + 26.0f * Lean; }
+		float BarrelSide() const { return 17.0f + HipsSide() + 19.0f * Lean; }
+
+		/** How far to crouch so that the barrel just clears cover of this height. All the way down if it is too high for that. */
+		static float CrouchToShootOver(float CoverHeight)
+		{
+			const float Barrel = CoverHeight + BarrelClearance;
+			return Barrel > StandingBarrel ? 1.0f : std::clamp((StandingBarrel - Barrel) / CrouchDrop, 0.0f, 1.0f);
 		}
 	};
 

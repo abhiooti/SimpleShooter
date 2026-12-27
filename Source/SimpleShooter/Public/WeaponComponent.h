@@ -31,6 +31,9 @@ public:
 	void Resupply() { Magazine.Resupply(); }
 	void SetAiming(bool bNewAiming) { bAiming = bNewAiming; }
 
+	/** Crouching holds the gun steadier. It also takes longer to come up from behind cover, and it goes back down sooner. */
+	void SetCrouched(bool bNewCrouched) { bCrouched = bNewCrouched; }
+
 	/** Keeps the rifle up between two bursts. */
 	void SetAlert(bool bNewAlert) { bAlert = bNewAlert; }
 
@@ -83,6 +86,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Weapon")
 	float AimSpreadMultiplier = 0.4f;
 
+	UPROPERTY(EditAnywhere, Category = "Weapon")
+	float CrouchSpreadMultiplier = 0.65f;
+
 	ShooterRules::Magazine Magazine;
 	ShooterRules::Spread Spread;
 
@@ -106,6 +112,7 @@ private:
 	double LastShotTime = -1000.0;
 	int32 ShotsFired = 0;
 	bool bAiming = false;
+	bool bCrouched = false;
 	bool bAlert = false;
 	bool bTriggerHeld = false;
 	bool bShotDue = false; // the trigger was pulled, but the first shot has not left yet

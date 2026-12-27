@@ -24,6 +24,25 @@ namespace
 	};
 	const FSpinePart SpineParts[] = { { TEXT("spine_02"), 0.25 }, { TEXT("spine_03"), 0.35 }, { TEXT("spine_05"), 0.4 } };
 
+	// Crouching and leaning, in cm and degrees. The heights that come out have to match ShooterRules::Stance.
+	const FSpinePart LeanParts[] = { { TEXT("spine_01"), 0.45 }, { TEXT("spine_02"), 0.3 }, { TEXT("spine_03"), 0.25 } };
+	const FName PelvisBone(TEXT("pelvis"));
+	const FName NeckBone(TEXT("neck_01"));
+	constexpr double DuckDrop = 8.0;
+	constexpr double DuckBend = 38.0;
+	constexpr double DuckLook = 24.0;  // the neck bends back, to look ahead
+	constexpr double HipsBack = 7.0;
+	constexpr double HipsTilt = 14.0;
+	constexpr double LeanTilt = 24.0;
+	constexpr double LevelHead = 0.5;  // share of the tilt that the neck takes back
+	constexpr double StepApart = 8.0;  // the feet, while standing still
+	constexpr double StepWide = 4.0;
+	constexpr double HeelLift = 48.0;  // of the foot behind
+	constexpr double KneesOut = 0.35;
+	constexpr double NearFootShare = 0.95; // of how far the hips move in a lean
+	constexpr double FarFootShare = 0.35;
+	constexpr double SideStepLift = 7.0;
+
 	void BlendPose(FCompactPose& Pose, const FCompactPose& Over, float Weight)
 	{
 		for (const FCompactPoseBoneIndex Bone : Pose.ForEachBoneIndex())
@@ -58,6 +77,22 @@ namespace
 			const FQuat Parent = InModel(Pose, Pose.GetParentBoneIndex(Bone)).GetRotation();
 			Pose[Bone].SetRotation((Parent.Inverse() * Turn * Parent * Pose[Bone].GetRotation()).GetNormalized());
 		}
+	}
+
+	/** Bends an arm or a leg so that its end gets to the goal and its joint points at a place. Both are in the model's own space. */
+	void BendLimb(FCompactPose& Pose, FCompactPoseBoneIndex End, const FTransform& Goal, const FVector& JointAim)
+	{
+		const FCompactPoseBoneIndex Joint = Pose.GetParentBoneIndex(End);
+		const FCompactPoseBoneIndex Start = Pose.GetParentBoneIndex(Joint);
+		const FTransform Body = InModel(Pose, Pose.GetParentBoneIndex(Start));
+		FTransform Upper = Pose[Start] * Body;
+		FTransform Lower = Pose[Joint] * Upper;
+		FTransform Tip = Pose[End] * Lower;
+		AnimationCore::SolveTwoBoneIK(Upper, Lower, Tip, JointAim, Goal.GetLocation(), false, 1.0, 1.0);
+		Tip.SetRotation(Goal.GetRotation());
+		Pose[Start] = Upper.GetRelativeTransform(Body);
+		Pose[Joint] = Lower.GetRelativeTransform(Upper);
+		Pose[End] = Tip.GetRelativeTransform(Lower);
 	}
 
 	/** Most clips carry the character along. The movement component does that here, so the root stays put. */
@@ -166,6 +201,7 @@ void UClipAnimInstance::PlayScene(const TCHAR* Name, bool bLoop, float FadeSecon
 	State.GripWeight = 0.0f; // the clip moves both hands
 	State.AimPitch = 0.0f;
 	State.LegYaw = 0.0f;
+	State.Stance = {};
 	bInScene = true;
 	// Pose now, or a cut to this character would show its old pose for one frame.
 	GetSkelMeshComponent()->TickAnimation(0.0f, false);
@@ -459,6 +495,78 @@ void FClipAnimProxy::TurnBody(FCompactPose& Pose, const FCompactPose* Upper) con
 	}
 }
 
+void FClipAnimProxy::HoldStance(FCompactPose& Pose) const
+{
+	const ShooterRules::Stance& Held = State.Stance;
+	const FCompactPoseBoneIndex Pelvis = FindBone(Pose, PelvisBone);
+	const FCompactPoseBoneIndex Feet[] = { FindBone(Pose, TEXT("foot_l")), FindBone(Pose, TEXT("foot_r")) };
+	const FCompactPoseBoneIndex Balls[] = { FindBone(Pose, TEXT("ball_l")), FindBone(Pose, TEXT("ball_r")) };
+	const bool bUpright = Held.Crouch + Held.Duck + FMath::Abs(Held.Lean) < 0.001f;
+	if (bUpright || !Pelvis.IsValid() || !Feet[0].IsValid() || !Feet[1].IsValid() || !Balls[0].IsValid() || !Balls[1].IsValid())
+	{
+		return;
+	}
+
+	// The mannequin faces +Y and its left is +X. The legs may be turned away from that.
+	const FQuat Legs(FVector::ZAxisVector, FMath::DegreesToRadians(State.LegYaw));
+	const FVector Ahead = Legs.RotateVector(FVector::YAxisVector);
+	const FVector Left = Legs.RotateVector(FVector::XAxisVector);
+	const FTransform Stands[] = { InModel(Pose, Feet[0]), InModel(Pose, Feet[1]) };
+	const FVector Toes[] = { InModel(Pose, Balls[0]).GetLocation(), InModel(Pose, Balls[1]).GetLocation() };
+	FVector Knees[2]; // which way they bend in the clip
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const FCompactPoseBoneIndex Knee = Pose.GetParentBoneIndex(Feet[Side]);
+		const FVector Hip = InModel(Pose, Pose.GetParentBoneIndex(Knee)).GetLocation();
+		Knees[Side] = (InModel(Pose, Knee).GetLocation() - (Hip + Stands[Side].GetLocation()) * 0.5).GetSafeNormal(UE_SMALL_NUMBER, Ahead);
+	}
+
+	// The hips sink, move over the foot on the side of the lean, and tilt. The back above them stays as it was.
+	const FTransform Below = InModel(Pose, Pose.GetParentBoneIndex(Pelvis));
+	const FQuat Tilt(Left, FMath::DegreesToRadians(-HipsTilt * Held.Crouch));
+	FTransform Hips = Pose[Pelvis] * Below;
+	Hips.SetRotation(Tilt * Hips.GetRotation());
+	const FVector Aside = FVector::XAxisVector * -Held.HipsSide();
+	const double Drop = Held.CrouchDrop * Held.Crouch + DuckDrop * Held.Duck + Held.LeanDrop * FMath::Abs(Held.Lean);
+	Hips.AddToTranslation(Ahead * -HipsBack * Held.Crouch + Aside + FVector::ZAxisVector * -Drop);
+	Pose[Pelvis] = Hips.GetRelativeTransform(Below);
+	TurnBone(Pose, SpineBone, Tilt.Inverse());
+
+	// Leaning turns around the line of the barrel, so the rifle still points at the same place.
+	const double Pitch = FMath::DegreesToRadians(State.AimPitch);
+	const FVector Barrel(0.0, FMath::Cos(Pitch), FMath::Sin(Pitch));
+	for (const FSpinePart& Part : LeanParts)
+	{
+		const FQuat Duck(FVector::XAxisVector, FMath::DegreesToRadians(-DuckBend * Held.Duck * Part.Share));
+		const FQuat Lean(Barrel, FMath::DegreesToRadians(-LeanTilt * Held.Lean * Part.Share));
+		TurnBone(Pose, Part.Bone, Lean * Duck);
+	}
+	TurnBone(Pose, NeckBone, FQuat(Barrel, FMath::DegreesToRadians(LeanTilt * LevelHead * Held.Lean)) * FQuat(FVector::XAxisVector, FMath::DegreesToRadians(DuckLook * Held.Duck)));
+
+	// The feet stay on the ground and the knees bend. Standing still, one foot moves back and rises onto its toes.
+	// A lean is a step to the side with the nearer foot.
+	const double Still = Held.Crouch * (1.0 - State.StrideWeight);
+	const double SideStep = 4.0 * FMath::Abs(Held.Lean) * (1.0 - FMath::Abs(Held.Lean)) * SideStepLift * (1.0 - State.StrideWeight);
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const FVector Out = Side == 0 ? Left : -Left;
+		const double InFront = FVector::DotProduct(Stands[Side].GetLocation() - Stands[1 - Side].GetLocation(), Ahead);
+		const double Behind = FMath::Clamp(0.5 - InFront / 20.0, 0.0, 1.0);
+		const FQuat Heel(Left, FMath::DegreesToRadians(-HeelLift * Behind * Still));
+		const bool bNear = (Side == 0) == (Held.Lean < 0.0f);
+		const double Share = FMath::Lerp(bNear ? NearFootShare : FarFootShare, 1.0, static_cast<double>(State.StrideWeight));
+		FTransform Foot = Stands[Side];
+		Foot.SetLocation(Toes[Side] + Heel.RotateVector(Foot.GetLocation() - Toes[Side])
+			+ (Ahead * FMath::Lerp(StepApart, -StepApart, Behind) + Out * StepWide) * Still
+			+ Aside * Share + FVector::ZAxisVector * (bNear ? SideStep : 0.0));
+		Foot.SetRotation(Heel * Foot.GetRotation());
+		const FVector Hip = InModel(Pose, Pose.GetParentBoneIndex(Pose.GetParentBoneIndex(Feet[Side]))).GetLocation();
+		const FVector Knee = FMath::Lerp(Knees[Side], (Ahead + Out * KneesOut).GetSafeNormal(), static_cast<double>(Held.Crouch));
+		BendLimb(Pose, Feet[Side], Foot, (Hip + Foot.GetLocation()) * 0.5 + Knee * 100.0);
+		TurnBone(Pose, Side == 0 ? TEXT("ball_l") : TEXT("ball_r"), Heel.Inverse()); // the toes stay flat
+	}
+}
+
 void FClipAnimProxy::HoldGrip(FCompactPose& Pose) const
 {
 	const FCompactPoseBoneIndex End = FindBone(Pose, LeftHand);
@@ -467,21 +575,13 @@ void FClipAnimProxy::HoldGrip(FCompactPose& Pose) const
 	{
 		return;
 	}
+	const FTransform Hand = InModel(Pose, End);
 	const FCompactPoseBoneIndex Joint = Pose.GetParentBoneIndex(End);
-	const FCompactPoseBoneIndex Start = Pose.GetParentBoneIndex(Joint);
-	const FTransform Shoulder = InModel(Pose, Pose.GetParentBoneIndex(Start));
-	FTransform Upper = Pose[Start] * Shoulder;
-	FTransform Lower = Pose[Joint] * Upper;
-	FTransform Hand = Pose[End] * Lower;
-
+	const FVector Elbow = InModel(Pose, Joint).GetLocation();
+	const FVector Shoulder = InModel(Pose, Pose.GetParentBoneIndex(Joint)).GetLocation();
 	FTransform Goal = Hand;
 	Goal.BlendWith(State.Grip * InModel(Pose, Holder), State.GripWeight);
-	const FVector ElbowAim = Lower.GetLocation() + (Lower.GetLocation() - (Upper.GetLocation() + Hand.GetLocation()) * 0.5) * 10.0; // the elbow keeps bending the way it does
-	AnimationCore::SolveTwoBoneIK(Upper, Lower, Hand, ElbowAim, Goal.GetLocation(), false, 1.0, 1.0);
-	Hand.SetRotation(Goal.GetRotation());
-	Pose[Start] = Upper.GetRelativeTransform(Shoulder);
-	Pose[Joint] = Lower.GetRelativeTransform(Upper);
-	Pose[End] = Hand.GetRelativeTransform(Lower);
+	BendLimb(Pose, End, Goal, Elbow + (Elbow - (Shoulder + Hand.GetLocation()) * 0.5) * 10.0); // the elbow keeps bending the way it does
 }
 
 bool FClipAnimProxy::Evaluate(FPoseContext& Output)
@@ -505,6 +605,7 @@ bool FClipAnimProxy::Evaluate(FPoseContext& Output)
 	{
 		TurnBody(Output.Pose, nullptr);
 	}
+	HoldStance(Output.Pose);
 
 	AddOnTop(State.Flinch, Output);
 	AddOnTop(State.Recoil, Output);

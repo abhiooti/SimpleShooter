@@ -1,5 +1,6 @@
 #include "ShooterEnemyController.h"
 #include "HealthComponent.h"
+#include "ShooterCharacter.h"
 #include "ShooterEnemy.h"
 #include "ShooterGameMode.h"
 #include "WeaponComponent.h"
@@ -51,6 +52,13 @@ void AShooterEnemyController::OnUnPossess()
 {
 	GetWorldTimerManager().ClearTimer(ThinkTimer);
 	Super::OnUnPossess();
+}
+
+FVector AShooterEnemyController::GetFocalPointOnActor(const AActor* Actor) const
+{
+	const AShooterCharacter* Player = Cast<AShooterCharacter>(Actor);
+	FVector Part;
+	return Player && Enemy.IsValid() && Player->FindOpenPart(Enemy->GetPawnViewLocation(), Enemy.Get(), Part) ? Part : Super::GetFocalPointOnActor(Actor);
 }
 
 void AShooterEnemyController::HandlePerception(AActor* Actor, FAIStimulus Stimulus)

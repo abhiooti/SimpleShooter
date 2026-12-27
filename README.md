@@ -10,9 +10,10 @@ A small third-person shooter in Unreal Engine 5 and C++. Move, aim, shoot, and s
 
 - **Shooting.** Automatic hitscan rifle with damage falloff, spread that grows while you fire, magazines and reloading. Each new wave fills the bag back up to 90 bullets.
 - **Third-person aiming.** Bullets leave the gun but land where the crosshair points.
+- **Cover.** Crouch behind crates and barriers to hide, rise just over the edge to shoot, or peek around the left and right side. Only what sticks out can be seen and hit.
 - **AI enemies.** They patrol, spot you by sight, chase, shoot in bursts while sidestepping, and search the area when they lose you.
 - **Full loop.** Five growing waves, score, win and lose screens, restart.
-- **Animation in C++.** Epic's motion-captured rifle clips, mixed without an Animation Blueprint: walking and running in eight directions with the feet in step, feet that stay put until the body turns too far, aiming with the whole back, recoil, flinching, a left hand that holds on to the rifle, and falls that end as a ragdoll.
+- **Animation in C++.** Epic's motion-captured rifle clips, mixed without an Animation Blueprint: walking and running in eight directions with the feet in step, feet that stay put until the body turns too far, aiming with the whole back, recoil, flinching, a left hand that holds on to the rifle, crouching and leaning with the feet kept on the ground, and falls that end as a ragdoll.
 - **Effects in C++.** Muzzle fire, gun smoke, cartridges that bounce, tracers, sparks off steel, dust and stone chips off concrete, blood and bullet holes. The smoke, dust, fire and blood pictures come from small physics simulations in [Art/Source](Art/Source).
 - **Sound from real recordings.** Real rifle shots, reloads, footsteps and impacts, with several takes of each so that nothing repeats.
 - **Films.** Acted scenes for the start and the end of a match: a dropship drops the soldier off, an enemy squad marches in, and the ship comes back when the yard is clear. Space or a click skips the intro.
@@ -32,6 +33,8 @@ You need Unreal Engine 5.8, with its **Templates and Feature Packs** option, and
 | Left mouse | Fire |
 | Right mouse | Aim |
 | Left Shift | Sprint |
+| C, or hold Left Ctrl | Crouch. Behind low cover you are hidden, and aiming or firing lifts you just over its edge |
+| Hold Q or E | Peek around the left or right side of cover |
 | Space | Jump |
 | R | Reload |
 | Space, left mouse or Enter | Skip the intro |
@@ -43,11 +46,11 @@ Everything is in `Source/SimpleShooter`.
 
 | File | Job |
 | --- | --- |
-| `ShooterRules.h` | Damage falloff, ammo, spread, enemy decisions and wave sizes, with no Unreal types |
+| `ShooterRules.h` | Damage falloff, ammo, spread, stance, enemy decisions and wave sizes, with no Unreal types |
 | `HealthComponent` | Health, damage and death for any actor |
 | `WeaponComponent` | The gun, shared by the player and the enemies |
-| `ShooterCharacter` | Player movement, camera and input |
-| `ClipAnimInstance` | Blends animation clips, keeps the feet in step and holds the rifle |
+| `ShooterCharacter` | Player movement, cover, camera and input |
+| `ClipAnimInstance` | Blends animation clips, keeps the feet in step, crouches, leans and holds the rifle |
 | `ShooterAnimInstance` | Chooses which clips to play |
 | `CharacterArt` | Dresses a character as the mannequin, and lets it flinch or fall |
 | `CinematicDirector` | Plays film shots with a cinema camera, black bars and titles |

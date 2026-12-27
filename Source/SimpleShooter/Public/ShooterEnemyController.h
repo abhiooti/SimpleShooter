@@ -22,6 +22,9 @@ class SIMPLESHOOTER_API AShooterEnemyController : public AAIController
 public:
 	AShooterEnemyController();
 
+	/** Aims at whatever part of the player is not behind cover. */
+	virtual FVector GetFocalPointOnActor(const AActor* Actor) const override;
+
 protected:
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void OnUnPossess() override;

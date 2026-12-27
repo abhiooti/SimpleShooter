@@ -28,6 +28,22 @@ namespace
 {
 	constexpr float StrollSpeed = 170.0f;
 	constexpr double LoudLandingSpeed = 900.0;
+
+	constexpr float CrouchedHalfHeight = 56.0f;  // lower than a crate
+	constexpr float StanceSpeed = 13.0f;
+	constexpr float DyingStanceSpeed = 4.0f;     // the fall takes over
+	constexpr double CameraHeight = 96.0;        // of the arm, over the feet
+	constexpr double CameraCrouchDrop = 28.0;
+	constexpr double CoverReach = 150.0;
+	constexpr double CoverProbeHeight = 65.0;
+	constexpr double TallestCover = 200.0;
+	constexpr float HeadRadius = 14.0f;
+	constexpr float UpperBodyHalfHeight = 33.0f;
+
+	// How far the camera is to the right of the character.
+	constexpr double CameraSide = 60.0;
+	constexpr double CameraSidePeekingLeft = -66.0;
+	constexpr double CameraSidePeekingRight = 92.0;
 }
 
 AShooterCharacter::AShooterCharacter()
@@ -36,6 +52,7 @@ AShooterCharacter::AShooterCharacter()
 
 	GetCapsuleComponent()->InitCapsuleSize(42.0f, 96.0f);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block); // so bullets can hit it
+	GetMesh()->SetRelativeLocationAndRotation(FVector(0.0, 0.0, -96.0), FRotator(0.0, -90.0, 0.0)); // crouching goes by this
 
 	// Face where the camera looks, so the gun and the crosshair always agree.
 	bUseControllerRotationYaw = true;
@@ -44,15 +61,26 @@ AShooterCharacter::AShooterCharacter()
 	GetCharacterMovement()->AirControl = 0.35f;
 	GetCharacterMovement()->MaxAcceleration = 1700.0f; // a person needs a moment to get going and to stop
 	GetCharacterMovement()->BrakingDecelerationWalking = 1500.0f;
+	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true;
+	GetCharacterMovement()->SetCrouchedHalfHeight(CrouchedHalfHeight);
 
 	CameraArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraArm"));
 	CameraArm->SetupAttachment(RootComponent);
 	CameraArm->TargetArmLength = HipArmLength;
-	CameraArm->SocketOffset = FVector(0.0, 60.0, 70.0); // over the right shoulder
+	CameraArm->SocketOffset = FVector(0.0, CameraSide, 70.0); // over the right shoulder
 	CameraArm->bUsePawnControlRotation = true;
 
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(CameraArm, USpringArmComponent::SocketName);
+
+	UpperBody = CreateDefaultSubobject<UCapsuleComponent>(TEXT("UpperBody"));
+	UpperBody->SetupAttachment(RootComponent);
+	UpperBody->InitCapsuleSize(HeadRadius, UpperBodyHalfHeight);
+	UpperBody->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	UpperBody->SetCollisionResponseToAllChannels(ECR_Ignore);
+	UpperBody->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	UpperBody->SetGenerateOverlapEvents(false);
+	UpperBody->SetCanEverAffectNavigation(false);
 
 	PlaceholderBody = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlaceholderBody"));
 	PlaceholderBody->SetupAttachment(RootComponent);
@@ -68,7 +96,7 @@ AShooterCharacter::AShooterCharacter()
 
 	Weapon = CreateDefaultSubobject<UWeaponComponent>(TEXT("Weapon"));
 	Weapon->SetupAttachment(RootComponent);
-	Weapon->SetRelativeLocation(FVector(50.0, 17.0, 54.0)); // on the line of the barrel
+	PlaceParts();
 }
 
 void AShooterCharacter::BeginPlay()
@@ -85,6 +113,7 @@ void AShooterCharacter::Tick(float DeltaSeconds)
 
 	const float TargetLength = bAiming ? AimArmLength : HipArmLength;
 	CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, TargetLength, DeltaSeconds, AimZoomSpeed);
+	UpdateStance(DeltaSeconds);
 	UpdateRecoil(DeltaSeconds);
 	HideFromCloseCamera();
 	if (bStrolling)
@@ -120,6 +149,120 @@ void AShooterCharacter::Landed(const FHitResult& Hit)
 	{
 		Director->AddShake(0.9f);
 	}
+}
+
+void AShooterCharacter::UpdateStance(float DeltaSeconds)
+{
+	UCharacterMovementComponent* Legs = GetCharacterMovement();
+	const bool bOnGround = Legs->IsMovingOnGround();
+	if (bWantsLow && bOnGround)
+	{
+		Crouch();
+	}
+	else
+	{
+		UnCrouch();
+	}
+	const bool bLow = Legs->IsCrouching();
+	const bool bUp = Weapon->IsRaised() && !Weapon->IsReloading();
+	Weapon->SetCrouched(bLow);
+
+	// Hidden behind low cover until the rifle comes up, and then only as high as it has to be. Around the side it stays low.
+	const bool bPeeking = PeekInput != 0.0f && bOnGround && !(bSprinting && !bAiming);
+	ShooterRules::Stance Wanted;
+	Wanted.Lean = bPeeking ? PeekInput * MeasureLeanRoom(PeekInput) : 0.0f;
+	if (bLow)
+	{
+		Wanted.Crouch = bUp && !bPeeking ? ShooterRules::Stance::CrouchToShootOver(MeasureCover()) : 1.0f;
+		Wanted.Duck = bUp || bPeeking ? 0.0f : 1.0f;
+	}
+	const float Speed = Health->IsAlive() ? StanceSpeed : DyingStanceSpeed;
+	Stance.Crouch = FMath::FInterpTo(Stance.Crouch, Wanted.Crouch, DeltaSeconds, Speed);
+	Stance.Duck = FMath::FInterpTo(Stance.Duck, Wanted.Duck, DeltaSeconds, Speed);
+	Stance.Lean = FMath::FInterpTo(Stance.Lean, Wanted.Lean, DeltaSeconds, Speed);
+	PlaceParts();
+}
+
+void AShooterCharacter::PlaceParts()
+{
+	// The capsule shrinks at once when crouching starts, so everything is measured from the feet.
+	const double HalfHeight = GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
+	CameraArm->SetRelativeLocation(FVector(0.0, 0.0, CameraHeight - CameraCrouchDrop * Stance.Crouch - HalfHeight));
+	CameraArm->SocketOffset.Y = FMath::Lerp(CameraSide, Stance.Lean < 0.0f ? CameraSidePeekingLeft : CameraSidePeekingRight, static_cast<double>(FMath::Abs(Stance.Lean)));
+	Weapon->SetRelativeLocation(FVector(50.0, Stance.BarrelSide(), Stance.BarrelHeight() - HalfHeight)); // on the line of the barrel
+
+	const FVector Chest(0.0, Stance.ChestSide(), Stance.ChestHeight() - HalfHeight);
+	const FVector Head(0.0, Stance.HeadSide(), Stance.HeadHeight() - HalfHeight);
+	UpperBody->SetRelativeLocationAndRotation((Chest + Head) * 0.5, FRotationMatrix::MakeFromZX(Head - Chest, FVector::XAxisVector).Rotator());
+	PlaceholderBody->SetRelativeScale3D(FVector(0.7, 0.7, HalfHeight * 0.0193));
+}
+
+void AShooterCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnStartCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	PlaceParts();
+}
+
+void AShooterCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+	PlaceParts();
+}
+
+FVector AShooterCharacter::GetBodyPoint(float Height, float Side) const
+{
+	return GetActorTransform().TransformPosition(FVector(0.0, Side, Height - GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()));
+}
+
+float AShooterCharacter::MeasureCover() const
+{
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(Cover), false, this);
+	const FVector Ahead = GetActorForwardVector();
+	const FVector Chest = GetBodyPoint(CoverProbeHeight, 0.0f);
+	FHitResult Front, Top;
+	if (!GetWorld()->LineTraceSingleByChannel(Front, Chest, Chest + Ahead * CoverReach, ECC_Visibility, Params))
+	{
+		return 0.0f;
+	}
+	const FVector Inside = Front.ImpactPoint + Ahead * 8.0;
+	const FVector Above = Inside + FVector(0.0, 0.0, TallestCover - CoverProbeHeight);
+	return GetWorld()->LineTraceSingleByChannel(Top, Above, Inside, ECC_Visibility, Params) ? static_cast<float>(TallestCover - Top.Distance) : 0.0f;
+}
+
+float AShooterCharacter::MeasureLeanRoom(float Direction) const
+{
+	ShooterRules::Stance Full = Stance;
+	Full.Lean = FMath::Sign(Direction);
+	const FVector Start = GetBodyPoint(Full.HeadHeight(), 0.0f);
+	const FVector End = GetBodyPoint(Full.HeadHeight(), Full.HeadSide());
+	FHitResult Wall;
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(LeanRoom), false, this);
+	return GetWorld()->SweepSingleByChannel(Wall, Start, End, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(HeadRadius), Params) ? Wall.Time : 1.0f;
+}
+
+bool AShooterCharacter::FindOpenPart(const FVector& From, const AActor* Viewer, FVector& OutPart) const
+{
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(OpenPart), false, this);
+	Params.AddIgnoredActor(Viewer);
+	for (const FVector& Part : { GetActorLocation(), GetBodyPoint(Stance.ChestHeight(), Stance.ChestSide()), GetBodyPoint(Stance.HeadHeight(), Stance.HeadSide()) })
+	{
+		if (!GetWorld()->LineTraceTestByChannel(From, Part, ECC_Visibility, Params))
+		{
+			OutPart = Part;
+			return true;
+		}
+	}
+	return false;
+}
+
+UAISense_Sight::EVisibilityResult AShooterCharacter::CanBeSeenFrom(const FCanBeSeenFromContext& Context, FVector& OutSeenLocation, int32& OutNumberOfLoSChecksPerformed, int32& OutNumberOfAsyncLosCheckRequested, float& OutSightStrength, int32* UserData, const FOnPendingVisibilityQueryProcessedDelegate* Delegate)
+{
+	FVector Part;
+	const bool bSeen = FindOpenPart(Context.ObserverLocation, Context.IgnoreActor, Part);
+	OutNumberOfLoSChecksPerformed = 3;
+	OutSeenLocation = GetActorLocation(); // where to go to find the player, which is not where the head is
+	OutSightStrength = bSeen ? 1.0f : 0.0f;
+	return bSeen ? UAISense_Sight::EVisibilityResult::Visible : UAISense_Sight::EVisibilityResult::NotVisible;
 }
 
 void AShooterCharacter::UpdateRecoil(float DeltaSeconds)
@@ -161,6 +304,9 @@ void AShooterCharacter::CreateInputActions()
 	LookAction = MakeAction(EInputActionValueType::Axis2D);
 	JumpAction = MakeAction(EInputActionValueType::Boolean);
 	SprintAction = MakeAction(EInputActionValueType::Boolean);
+	ToggleCrouchAction = MakeAction(EInputActionValueType::Boolean);
+	HoldCrouchAction = MakeAction(EInputActionValueType::Boolean);
+	PeekAction = MakeAction(EInputActionValueType::Axis1D);
 	AimAction = MakeAction(EInputActionValueType::Boolean);
 	FireAction = MakeAction(EInputActionValueType::Boolean);
 	ReloadAction = MakeAction(EInputActionValueType::Boolean);
@@ -189,6 +335,10 @@ void AShooterCharacter::CreateInputActions()
 	InputMapping->MapKey(LookAction, EKeys::Mouse2D);
 	InputMapping->MapKey(JumpAction, EKeys::SpaceBar);
 	InputMapping->MapKey(SprintAction, EKeys::LeftShift);
+	InputMapping->MapKey(ToggleCrouchAction, EKeys::C);
+	InputMapping->MapKey(HoldCrouchAction, EKeys::LeftControl);
+	InputMapping->MapKey(PeekAction, EKeys::E);
+	InputMapping->MapKey(PeekAction, EKeys::Q).Modifiers.Add(NewObject<UInputModifierNegate>(InputMapping));
 	InputMapping->MapKey(AimAction, EKeys::RightMouseButton);
 	InputMapping->MapKey(FireAction, EKeys::LeftMouseButton);
 	InputMapping->MapKey(ReloadAction, EKeys::R);
@@ -215,6 +365,11 @@ void AShooterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 	Input->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 	Input->BindAction(SprintAction, ETriggerEvent::Started, this, &AShooterCharacter::StartSprint);
 	Input->BindAction(SprintAction, ETriggerEvent::Completed, this, &AShooterCharacter::StopSprint);
+	Input->BindAction(ToggleCrouchAction, ETriggerEvent::Started, this, &AShooterCharacter::ToggleCrouch);
+	Input->BindAction(HoldCrouchAction, ETriggerEvent::Started, this, &AShooterCharacter::HoldCrouch);
+	Input->BindAction(HoldCrouchAction, ETriggerEvent::Completed, this, &AShooterCharacter::ReleaseCrouch);
+	Input->BindAction(PeekAction, ETriggerEvent::Triggered, this, &AShooterCharacter::Peek);
+	Input->BindAction(PeekAction, ETriggerEvent::Completed, this, &AShooterCharacter::StopPeek);
 	Input->BindAction(AimAction, ETriggerEvent::Started, this, &AShooterCharacter::StartAim);
 	Input->BindAction(AimAction, ETriggerEvent::Completed, this, &AShooterCharacter::StopAim);
 	Input->BindAction(FireAction, ETriggerEvent::Started, this, &AShooterCharacter::StartFire);
@@ -270,10 +425,16 @@ bool AShooterCharacter::SkippedFilm() const
 
 void AShooterCharacter::StartJump()
 {
-	if (!SkippedFilm())
+	if (SkippedFilm())
 	{
-		Jump();
+		return;
 	}
+	if (bWantsLow)
+	{
+		bWantsLow = false; // the first press only stands up
+		return;
+	}
+	Jump();
 }
 
 void AShooterCharacter::DropControls()
@@ -282,17 +443,54 @@ void AShooterCharacter::DropControls()
 	StopAim();
 	StopSprint();
 	StopJumping();
+	StopPeek();
+	bWantsLow = false;
+	if (GetCharacterMovement()->IsCrouching())
+	{
+		GetCharacterMovement()->UnCrouch(); // now, because a film measures from the feet and the dead no longer move
+	}
 }
 
 void AShooterCharacter::StartSprint()
 {
 	bSprinting = true;
+	bWantsLow = false;
 	UpdateMoveSpeed();
 }
 
 void AShooterCharacter::StopSprint()
 {
 	bSprinting = false;
+	UpdateMoveSpeed();
+}
+
+void AShooterCharacter::ToggleCrouch()
+{
+	if (Health->IsAlive())
+	{
+		bWantsLow = !bWantsLow;
+	}
+}
+
+void AShooterCharacter::HoldCrouch()
+{
+	bWantsLow = Health->IsAlive();
+}
+
+void AShooterCharacter::ReleaseCrouch()
+{
+	bWantsLow = false;
+}
+
+void AShooterCharacter::Peek(const FInputActionValue& Value)
+{
+	PeekInput = Health->IsAlive() ? Value.Get<float>() : 0.0f;
+	UpdateMoveSpeed();
+}
+
+void AShooterCharacter::StopPeek()
+{
+	PeekInput = 0.0f;
 	UpdateMoveSpeed();
 }
 
@@ -303,8 +501,11 @@ void AShooterCharacter::UpdateMoveSpeed()
 		GetCharacterMovement()->MaxWalkSpeed = StrollSpeed;
 		return;
 	}
-	// Aiming wins over sprinting.
-	GetCharacterMovement()->MaxWalkSpeed = bAiming ? AimWalkSpeed : (bSprinting ? SprintSpeed : WalkSpeed);
+	// Aiming wins over sprinting, and sprinting wins over peeking.
+	const bool bPeeking = PeekInput != 0.0f;
+	const float Speed = bAiming ? AimWalkSpeed : (bSprinting ? SprintSpeed : WalkSpeed);
+	GetCharacterMovement()->MaxWalkSpeed = bPeeking && (bAiming || !bSprinting) ? PeekSpeed : Speed;
+	GetCharacterMovement()->MaxWalkSpeedCrouched = bPeeking ? PeekSpeed : FMath::Min(CrouchSpeed, Speed);
 }
 
 void AShooterCharacter::StartFire()

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "ShooterRules.h"
 #include "ClipAnimInstance.generated.h"
 
 class UAnimSequence;
@@ -58,6 +59,7 @@ struct FClipAnimState
 	FClipTrack Flinch;
 	float AimPitch = 0.0f;  // degrees, bends the spine up or down
 	float LegYaw = 0.0f;    // degrees the hips are turned away from where the chest looks
+	ShooterRules::Stance Stance;
 	FTransform Grip = FTransform::Identity; // the left hand, seen from the right hand
 	float GripWeight = 0.0f;
 };
@@ -77,6 +79,7 @@ private:
 	void EvaluateStrides(FPoseContext& Output);
 	void AddOnTop(const FClipTrack& Track, FPoseContext& Output);
 	void TurnBody(FCompactPose& Pose, const FCompactPose* Upper) const;
+	void HoldStance(FCompactPose& Pose) const;
 	void HoldGrip(FCompactPose& Pose) const;
 };
 
@@ -127,6 +130,9 @@ protected:
 
 	void SetAimPitch(float Degrees) { State.AimPitch = Degrees; }
 	void SetLegYaw(float Degrees) { State.LegYaw = Degrees; }
+
+	/** Crouches, ducks and leans with whatever clip is playing. The feet stay where the clip has them. */
+	void SetStance(const ShooterRules::Stance& Stance) { State.Stance = Stance; }
 
 	/** Learns from the first frame of a clip how the left hand lies on the rifle. */
 	void LearnGrip(const UAnimSequence* Clip);

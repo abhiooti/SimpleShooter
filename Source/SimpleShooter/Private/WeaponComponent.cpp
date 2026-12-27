@@ -18,7 +18,9 @@ namespace
 {
 	const FName MuzzleSocket(TEXT("Muzzle"));
 	constexpr float RaiseSeconds = 0.11f;     // from a low carry to the shoulder
+	constexpr float RiseSeconds = 0.22f;      // from behind low cover to over its edge
 	constexpr float StaysUpSeconds = 1.3f;    // after the last shot
+	constexpr float StaysOverCoverSeconds = 0.4f;
 	constexpr float HardHitDamage = 20.0f;
 
 	// The rifle seen from the right hand. It is turned a little further than the template's own socket,
@@ -56,7 +58,7 @@ void UWeaponComponent::AttachModel(USkeletalMeshComponent& Body)
 
 bool UWeaponComponent::IsRaised() const
 {
-	return bAiming || bAlert || GetWorld()->GetTimerManager().IsTimerActive(FireTimer) || SecondsSinceLastShot() < StaysUpSeconds;
+	return bAiming || bAlert || GetWorld()->GetTimerManager().IsTimerActive(FireTimer) || SecondsSinceLastShot() < (bCrouched ? StaysOverCoverSeconds : StaysUpSeconds);
 }
 
 void UWeaponComponent::StartFire()
@@ -71,7 +73,8 @@ void UWeaponComponent::StartFire()
 	// Waiting out what is left of the last shot stops fast clicking from beating the fire rate.
 	// The first shot after a run also waits until the rifle is up.
 	const bool bCarriedLow = !IsRaised() && GetOwner()->GetVelocity().SizeSquared2D() > 400.0;
-	const float FirstDelay = FMath::Max(SecondsBetweenShots - SecondsSinceLastShot(), bCarriedLow ? RaiseSeconds : 0.0f);
+	const float UntilReady = IsRaised() ? 0.0f : (bCrouched ? RiseSeconds : (bCarriedLow ? RaiseSeconds : 0.0f));
+	const float FirstDelay = FMath::Max(SecondsBetweenShots - SecondsSinceLastShot(), UntilReady);
 	bShotDue = true;
 	Timers.SetTimer(FireTimer, this, &UWeaponComponent::FireShot, SecondsBetweenShots, true, FirstDelay);
 }
@@ -99,6 +102,10 @@ void UWeaponComponent::Reload()
 void UWeaponComponent::FinishReload()
 {
 	Magazine.Reload();
+	if (bCrouched && bTriggerHeld)
+	{
+		GetWorld()->GetTimerManager().SetTimer(FireTimer, this, &UWeaponComponent::FireShot, SecondsBetweenShots, true, RiseSeconds); // reloading was done behind the cover
+	}
 }
 
 bool UWeaponComponent::IsReloading() const
@@ -118,7 +125,7 @@ float UWeaponComponent::SecondsSinceLastShot() const
 
 float UWeaponComponent::GetSpreadDegrees() const
 {
-	return Spread.At(SecondsSinceLastShot()) * (bAiming ? AimSpreadMultiplier : 1.0f);
+	return Spread.At(SecondsSinceLastShot()) * (bAiming ? AimSpreadMultiplier : 1.0f) * (bCrouched ? CrouchSpreadMultiplier : 1.0f);
 }
 
 void UWeaponComponent::FireShot()

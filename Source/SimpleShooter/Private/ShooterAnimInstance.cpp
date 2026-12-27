@@ -1,6 +1,7 @@
 #include "ShooterAnimInstance.h"
 #include "BattleEffects.h"
 #include "GameSounds.h"
+#include "ShooterCharacter.h"
 #include "WeaponComponent.h"
 #include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -77,7 +78,9 @@ void UShooterAnimInstance::OnFootDown(bool bLeft)
 {
 	const AActor* Body = GetOwningActor();
 	const float Speed = static_cast<float>(Body->GetVelocity().Size2D());
-	const float Strength = FMath::GetMappedRangeValueClamped(FVector2f(150.0f, 600.0f), FVector2f(0.35f, 1.0f), Speed);
+	const AShooterCharacter* Player = Cast<AShooterCharacter>(Body);
+	const float Care = Player && Player->GetStance().Crouch > 0.5f ? 0.5f : 1.0f; // crouching is quieter
+	const float Strength = FMath::GetMappedRangeValueClamped(FVector2f(150.0f, 600.0f), FVector2f(0.35f, 1.0f), Speed) * Care;
 	const FVector Foot = GetSkelMeshComponent()->GetSocketLocation(bLeft ? TEXT("ball_l") : TEXT("ball_r"));
 	GameSounds::PlayAt(Body, TEXT("Step"), Foot, Strength);
 	if (ABattleEffects* Effects = Speed > 350.0f ? ABattleEffects::Get(Body) : nullptr)
@@ -101,6 +104,9 @@ void UShooterAnimInstance::ChooseClips(float DeltaSeconds)
 		LastYaw = Character->GetActorRotation().Yaw;
 		LastShotCount = Weapon->GetShotsFired();
 	}
+	const AShooterCharacter* Player = Cast<AShooterCharacter>(Character); // the enemies always stand
+	const ShooterRules::Stance Stance = Player ? Player->GetStance() : ShooterRules::Stance();
+	SetStance(Stance);
 	if (bDead)
 	{
 		StopStrides(DeltaSeconds * 3.0f);
@@ -162,7 +168,7 @@ void UShooterAnimInstance::ChooseClips(float DeltaSeconds)
 	HoldRifle(*Weapon, DeltaSeconds);
 
 	const float Pitch = static_cast<float>(FRotator::NormalizeAxis(Character->GetBaseAimRotation().Pitch));
-	SetAimPitch(bMoving && !Weapon->IsRaised() ? Pitch * 0.35f : FMath::Clamp(Pitch, -55.0f, 55.0f));
+	SetAimPitch((bMoving || Stance.Duck > 0.5f) && !Weapon->IsRaised() ? Pitch * 0.35f : FMath::Clamp(Pitch, -55.0f, 55.0f));
 }
 
 void UShooterAnimInstance::HoldRifle(const UWeaponComponent& Weapon, float DeltaSeconds)

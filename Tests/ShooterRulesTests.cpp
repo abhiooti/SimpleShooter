@@ -65,6 +65,34 @@ static void TestMagazine()
 	CHECK(Gun.Loaded == 30 && Gun.Reserve == 0);
 }
 
+static void TestStance()
+{
+	const float Barrier = 122.0f;
+	const float Crate = 116.0f;
+
+	Stance Hidden;
+	Hidden.Crouch = Hidden.Duck = 1.0f;
+	CHECK(Hidden.HeadHeight() + 13.0f < Crate); // nothing sticks out, not even the top of the head
+
+	for (const float Cover : { Barrier, Crate })
+	{
+		Stance Over;
+		Over.Crouch = Stance::CrouchToShootOver(Cover);
+		CHECK(Over.BarrelHeight() > Cover);
+		CHECK(Over.ChestHeight() < Cover + 5.0f); // the cover still hides most of the body
+	}
+	CHECK(Stance::CrouchToShootOver(200.0f) == 1.0f); // too high, so it stays down
+	CHECK(Stance::CrouchToShootOver(20.0f) == 1.0f);  // too low to matter
+
+	const float BodyRadius = 42.0f; // standing this close to a corner hides all of the body
+	Stance Left, Right;
+	Left.Lean = -1.0f;
+	Right.Lean = 1.0f;
+	CHECK(Right.BarrelSide() > BodyRadius);
+	CHECK(Left.BarrelSide() < -BodyRadius);
+	CHECK(Right.HeadSide() > BodyRadius && Left.HeadSide() < -BodyRadius); // so whoever shoots can be hit
+}
+
 static void TestSpread()
 {
 	Spread Cone;
@@ -122,6 +150,7 @@ int main()
 {
 	TestDamageFalloff();
 	TestMagazine();
+	TestStance();
 	TestSpread();
 	TestEnemyModes();
 	TestWaves();
