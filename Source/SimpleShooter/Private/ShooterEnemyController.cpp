@@ -93,9 +93,8 @@ void AShooterEnemyController::Think()
 	}
 
 	const AShooterGameMode* GameMode = GetWorld()->GetAuthGameMode<AShooterGameMode>();
-	if (GameMode && GameMode->IsFilmPlaying())
+	if (GameMode && GameMode->IsCalm())
 	{
-		// Nobody fights during a film.
 		StopMovement();
 		Enemy->GetWeapon()->StopFire(true);
 		return;

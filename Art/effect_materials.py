@@ -255,7 +255,7 @@ def make(folder):
 
     for name, picture, code, colour, contrast in (
         ("Smoke", "Smoke", SMOKE, (0.5, 0.5, 0.52), 0.85),
-        ("DustPuff", "Dust", SMOKE, (0.66, 0.63, 0.59), 0.6),
+        ("DustPuff", "Dust", SMOKE, (0.82, 0.79, 0.75), 0.5),
         ("BloodMist", "Smoke", SMOKE, (0.2, 0.012, 0.01), 0.7),
         ("Chip", "Chips", SMOKE, (0.3, 0.29, 0.28), 1.0),
         ("Blast", "Blast", BLAST, (0.18, 0.17, 0.165), 0.9),

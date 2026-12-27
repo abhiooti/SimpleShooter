@@ -36,6 +36,9 @@ public:
 
 	ACinematicDirector* GetDirector() const { return Director.Get(); }
 	bool IsFilmPlaying() const;
+
+	/** Nobody shoots during a film, or in the first moments after it. */
+	bool IsCalm() const;
 	void SkipFilm() const;
 
 	/** Play again if the match is over. During a film before that, skip it. */

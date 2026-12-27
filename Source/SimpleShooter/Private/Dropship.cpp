@@ -5,7 +5,9 @@
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/HitResult.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInterface.h"
 
 ADropship::ADropship()
 {
@@ -17,6 +19,12 @@ ADropship::ADropship()
 	Hull->SetRelativeRotation(FRotator(0.0, -90.0, 0.0)); // the nose is modelled along +Y
 	Hull->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Hull->SetCanEverAffectNavigation(false);
+
+	Rope = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Rope"));
+	Rope->SetupAttachment(RootComponent);
+	Rope->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Rope->SetCanEverAffectNavigation(false);
+	Rope->SetVisibility(false);
 
 	Beam = CreateDefaultSubobject<USpotLightComponent>(TEXT("Beam"));
 	Beam->SetupAttachment(RootComponent);
@@ -51,6 +59,21 @@ ADropship* ADropship::Spawn(UWorld& World, const FVector& From, const FVector& H
 		GameSounds::Play(Ship, TEXT("Dropship"));
 	}
 	return Ship;
+}
+
+void ADropship::DropRope(const FVector& Through)
+{
+	constexpr double Thick = 3.6;
+	const FVector Top(Through.X, Through.Y, GetActorLocation().Z - 90.0);
+	FHitResult Ground;
+	const bool bGround = GetWorld()->LineTraceSingleByObjectType(Ground, Top, Top - FVector(0.0, 0.0, 3000.0), FCollisionObjectQueryParams(ECC_WorldStatic));
+	const double Length = bGround ? Ground.Distance : 900.0;
+	Rope->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
+	Rope->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/MI_Rubber.MI_Rubber")));
+	// The engine's cylinder is 100 cm wide and high, with its middle at the origin.
+	Rope->SetWorldLocationAndRotation(Top - FVector(0.0, 0.0, Length * 0.5), FQuat::Identity);
+	Rope->SetWorldScale3D(FVector(Thick, Thick, Length) / 100.0);
+	Rope->SetVisibility(true);
 }
 
 FVector ADropship::PlaceAt(float Seconds) const

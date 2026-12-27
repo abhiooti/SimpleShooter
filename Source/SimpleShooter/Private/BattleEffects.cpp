@@ -434,7 +434,7 @@ void ABattleEffects::HitStone(const FHitResult& Hit)
 		Puff.LastFrame = bJet ? 34.0f : 60.0f;
 		Puff.Life = bJet ? 0.4f : FMath::FRandRange(0.9f, 1.6f);
 		Puff.FadeOut = 0.85f;
-		Puff.Color.A = bJet ? 0.7f : 0.38f;
+		Puff.Color.A = bJet ? 0.75f : 0.5f;
 		Puff.bMirror = FMath::RandBool();
 		Dust->Add(Puff);
 	}

@@ -20,6 +20,9 @@ public:
 	/** HoverSeconds of 0 means that it stays. */
 	static ADropship* Spawn(UWorld& World, const FVector& From, const FVector& Hover, const FVector& To, float HoverSeconds);
 
+	/** Lets a rope down to the ground, through this place. It leaves with the ship. */
+	void DropRope(const FVector& Through);
+
 	virtual void Tick(float DeltaSeconds) override;
 
 	static constexpr float ArriveSeconds = 3.0f;
@@ -31,6 +34,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Hull;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Rope;
 
 	UPROPERTY()
 	TObjectPtr<USpotLightComponent> Beam;

@@ -10,6 +10,7 @@
 #include "ShooterHUD.h"
 #include "ShooterRules.h"
 #include "SimpleShooter.h"
+#include "WeaponComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -20,7 +21,9 @@ namespace
 {
 	const TCHAR* AgainOption = TEXT("Again");
 	const FVector HoverHeight(0.0, 0.0, 960.0); // of the ship over the soldier's feet
-	const FVector HatchHeight(0.0, 0.0, 690.0); // where the jump starts
+	const FVector HatchHeight(0.0, 0.0, 690.0); // where the soldier leaves it
+	const FVector HandsOnRope(26.0, 0.0, 0.0);  // in front of the soldier while sliding down
+	constexpr double CalmSeconds = 2.5;         // at the start, to find out where everybody is
 
 	FVector FeetOf(const ACharacter& Character)
 	{
@@ -71,6 +74,11 @@ bool AShooterGameMode::IsFilmPlaying() const
 	return Director.IsValid() && Director->IsPlaying();
 }
 
+bool AShooterGameMode::IsCalm() const
+{
+	return IsFilmPlaying() || (Wave == 1 && GetWorld()->GetTimeSeconds() - WaveStartTime < CalmSeconds);
+}
+
 void AShooterGameMode::SkipFilm() const
 {
 	if (Director.IsValid())
@@ -110,7 +118,7 @@ void AShooterGameMode::PlayIntro(AShooterCharacter& Player)
 	}
 	const TWeakObjectPtr<AShooterEnemy> Leader = IntroEnemies[IntroEnemies.Num() / 2];
 
-	ADropship::Spawn(*GetWorld(), Feet - Forward * 4200.0 - Right * 1500.0 + FVector(0.0, 0.0, 1900.0), Feet + HoverHeight, Feet + Forward * 5200.0 + Right * 1800.0 + FVector(0.0, 0.0, 2600.0), 2.0f);
+	const TWeakObjectPtr<ADropship> Ship = ADropship::Spawn(*GetWorld(), Feet - Forward * 4200.0 - Right * 1500.0 + FVector(0.0, 0.0, 1900.0), Feet + HoverHeight, Feet + Forward * 5200.0 + Right * 1800.0 + FVector(0.0, 0.0, 2600.0), 2.0f);
 
 	// Distances are in cm from the character's feet: forward, right, up.
 	TArray<FCameraShot> Shots;
@@ -128,7 +136,7 @@ void AShooterGameMode::PlayIntro(AShooterCharacter& Player)
 	Arrival.Title = TEXT("THE OUTPOST");
 	Arrival.Subtitle = TEXT("No signal for nine hours");
 
-	FCameraShot& Landing = Shots.AddDefaulted_GetRef(); // a real fall, so the body and the dust move as they would in the game
+	FCameraShot& Landing = Shots.AddDefaulted_GetRef(); // down a rope. The body really falls, so it and the dust move as they would in the game
 	Landing.Around = Soldier;
 	Landing.From = FVector(470.0, -200.0, 24.0);
 	Landing.To = FVector(400.0, -160.0, 34.0);
@@ -139,8 +147,12 @@ void AShooterGameMode::PlayIntro(AShooterCharacter& Player)
 	Landing.Seconds = 2.1f;
 	Landing.bStay = true;
 	Landing.bTrack = true;
-	Landing.Cues.Add({ 0.0f, [Soldier]
+	Landing.Cues.Add({ 0.0f, [Soldier, Ship]
 	{
+		if (Ship.IsValid())
+		{
+			Ship->DropRope(Soldier->GetActorLocation() + Soldier->GetActorRotation().RotateVector(HandsOnRope));
+		}
 		Soldier->SetActorLocation(Soldier->GetActorLocation() + HatchHeight);
 		Soldier->SetActorHiddenInGame(false);
 		Soldier->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
@@ -150,9 +162,9 @@ void AShooterGameMode::PlayIntro(AShooterCharacter& Player)
 	Ready.Around = Soldier;
 	Ready.From = FVector(150.0, -95.0, 128.0);
 	Ready.To = FVector(128.0, -58.0, 150.0);
-	Ready.LookFrom = FVector(20.0, 0.0, 130.0);
+	Ready.LookFrom = FVector(16.0, 0.0, 142.0);
 	Ready.LookTo = FVector(8.0, 0.0, 154.0);
-	Ready.LensFrom = 38.0f;
+	Ready.LensFrom = 31.0f;
 	Ready.LensTo = 46.0f;
 	Ready.Seconds = 2.3f;
 	Ready.Cues.Add({ 0.0f, [this, Soldier]
@@ -258,6 +270,7 @@ void AShooterGameMode::PlayWin(AShooterCharacter& Player, const AActor* LastEnem
 	{
 		Soldier->SetActorLocation(Stage.TransformPosition(FVector(-300.0, 0.0, 0.0)), false, nullptr, ETeleportType::TeleportPhysics);
 		Soldier->Face(Stage.Rotator().Yaw);
+		Soldier->GetWeapon()->Lower(); // it is over
 		Soldier->Stroll(true);
 	} });
 	AllClear.Cues.Add({ 1.0f, [this, Stage]

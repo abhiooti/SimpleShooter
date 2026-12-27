@@ -33,6 +33,9 @@ public:
 	/** Keeps the rifle up between two bursts. */
 	void SetAlert(bool bNewAlert) { bAlert = bNewAlert; }
 
+	/** Takes the rifle down from the shoulder at once, instead of a moment after the last shot. */
+	void Lower() { LastShotTime = -1000.0; }
+
 	/** Puts the rifle's model into the right hand. Until then the gun is invisible. */
 	void AttachModel(USkeletalMeshComponent& Body);
 
