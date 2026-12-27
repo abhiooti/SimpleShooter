@@ -153,6 +153,7 @@ def build_level(props):
     ambient = spawn(unreal.SkyLight).light_component
     ambient.set_mobility(unreal.ComponentMobility.MOVABLE)
     ambient.set_editor_property("real_time_capture", True)
+    ambient.set_editor_property("lower_hemisphere_is_black", False)  # the ground reflects light into the shade as well
     ambient.set_intensity(sun_plan["sky_light"])
 
     for item in plan["lights"]:

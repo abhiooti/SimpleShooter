@@ -65,6 +65,7 @@ private:
 	void HitBody(const FHitResult& Hit, const FVector& Along);
 	void HitSteel(const FHitResult& Hit, const FVector& Along);
 	void HitStone(const FHitResult& Hit);
+	UDecalComponent* MakeMark();
 	void AddMark(UMaterialInterface* Look, const FVector& At, const FVector& Normal, double Size);
 	void Flash(const FVector& At, float Intensity, float Radius);
 	void UpdateCasings(float DeltaSeconds);
@@ -102,6 +103,10 @@ private:
 	/** The oldest one goes when there are too many. */
 	UPROPERTY()
 	TArray<TObjectPtr<UDecalComponent>> Marks;
+
+	/** See BeginPlay. */
+	UPROPERTY()
+	TObjectPtr<UDecalComponent> Unseen;
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> HoleLook;

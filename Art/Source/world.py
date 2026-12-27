@@ -235,6 +235,6 @@ def layout():
     return pieces, lights
 
 
-SUN = {"pitch": -14, "yaw": 40, "color": (1.0, 0.86, 0.72), "lux": 7.0, "sky_light": 1.1, "fog": (0.05, 0.04, 0.035), "fog_density": 0.02}
+SUN = {"pitch": -24, "yaw": 40, "color": (1.0, 0.88, 0.76), "lux": 16.0, "sky_light": 2.5, "fog": (0.05, 0.04, 0.035), "fog_density": 0.02}
 START = (0, -350)
 NAV_SIZE = (4400, 4400)

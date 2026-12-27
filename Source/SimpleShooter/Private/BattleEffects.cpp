@@ -1,6 +1,7 @@
 #include "BattleEffects.h"
 #include "GameSounds.h"
 #include "SpriteLayerComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -10,6 +11,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
@@ -108,6 +110,15 @@ void ABattleEffects::BeginPlay()
 	HoleLook = LoadLook(TEXT("MI_BulletHole"));
 	SplatLook = LoadLook(TEXT("MI_BloodSplat"));
 
+	// Unreal shows the first mark in the picture as a black square for one frame. So there is always one already, which nobody can see.
+	Unseen = MakeMark();
+	Unseen->DecalSize = FVector(5.0);
+	Unseen->SetDecalMaterial(HoleLook);
+	if (UMaterialInstanceDynamic* Own = Unseen->CreateDynamicMaterialInstance())
+	{
+		Own->SetScalarParameterValue(TEXT("Strength"), 0.0f);
+	}
+
 	CasingMesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
 	CasingMesh->SetMaterial(0, LoadLook(TEXT("MI_Brass")));
 	TArray<FTransform> Hidden;
@@ -129,6 +140,10 @@ void ABattleEffects::Tick(float DeltaSeconds)
 		Light->SetIntensity(Light->Intensity > 1.0f ? Light->Intensity * FMath::Exp(-42.0f * DeltaSeconds) : 0.0f);
 	}
 	UpdateCasings(DeltaSeconds);
+	if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		Unseen->SetWorldLocation(Camera->GetCameraLocation() + Camera->GetCameraRotation().Vector() * 120.0);
+	}
 }
 
 void ABattleEffects::Flash(const FVector& At, float Intensity, float Radius)
@@ -442,6 +457,16 @@ void ABattleEffects::HitStone(const FHitResult& Hit)
 	AddMark(HoleLook, At, Hit.ImpactNormal, FMath::FRandRange(11.0, 16.0));
 }
 
+UDecalComponent* ABattleEffects::MakeMark()
+{
+	UDecalComponent* Made = NewObject<UDecalComponent>(this);
+	Made->SetupAttachment(RootComponent);
+	Made->SetUsingAbsoluteLocation(true);
+	Made->SetUsingAbsoluteRotation(true);
+	Made->RegisterComponent();
+	return Made;
+}
+
 void ABattleEffects::AddMark(UMaterialInterface* Look, const FVector& At, const FVector& Normal, double Size)
 {
 	if (!Look)
@@ -450,12 +475,7 @@ void ABattleEffects::AddMark(UMaterialInterface* Look, const FVector& At, const 
 	}
 	if (Marks.Num() < MaxMarks)
 	{
-		UDecalComponent* Made = NewObject<UDecalComponent>(this);
-		Made->SetupAttachment(RootComponent);
-		Made->SetUsingAbsoluteLocation(true);
-		Made->SetUsingAbsoluteRotation(true);
-		Made->RegisterComponent();
-		Marks.Add(Made);
+		Marks.Add(MakeMark());
 	}
 	UDecalComponent* Mark = Marks[NextMark % Marks.Num()];
 	NextMark = (NextMark + 1) % MaxMarks;
